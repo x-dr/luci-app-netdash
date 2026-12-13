@@ -35,6 +35,11 @@ REQUIRED_FILES = [
     "root/usr/share/netdash/collector.uc",
     "root/usr/share/netdash/snapshot.uc",
     "htdocs/luci-static/resources/view/netdash/overview.js",
+    "htdocs/luci-static/resources/netdash/core.js",
+    "htdocs/luci-static/resources/netdash/exit_ip.js",
+    "htdocs/luci-static/resources/netdash/charts.js",
+    "htdocs/luci-static/resources/netdash/clients.js",
+    "htdocs/luci-static/resources/netdash/dashboard.js",
     "htdocs/luci-static/resources/netdash/netdash.css",
 ]
 
