@@ -258,8 +258,8 @@ function create_graph_accumulator(opts) {
 	let ip_map = opts.ip_map ?? {};
 	let hosts_map = opts.hosts_map ?? {};
 	let single_device = !!opts.single_device;
-	let max_devices = +(opts.max_devices ?? 14);
-	let max_targets = +(opts.max_targets ?? (single_device ? 20 : 16));
+	let max_devices = +(opts.max_devices ?? 12);
+	let max_targets = +(opts.max_targets ?? (single_device ? 16 : 12));
 
 	let hidden_noise = 0;
 	let has_external = false;
@@ -455,6 +455,36 @@ function create_graph_accumulator(opts) {
 				right_set[be.target] = true;
 				push(kept_right, right_map[be.target]);
 			}
+		}
+
+		// Minimize Bezier edge crossings via 1-pass weighted barycenter ordering of right nodes
+		if (length(kept_left) > 1 && length(kept_right) > 1) {
+			let left_idx = {};
+			for (let i = 0; i < length(kept_left); i++)
+				left_idx[kept_left[i].id] = i;
+			let orig_rank = {};
+			for (let i = 0; i < length(kept_right); i++)
+				orig_rank[kept_right[i].id] = i;
+			let bary_sum = {};
+			let bary_w = {};
+			for (let ed in all_edges) {
+				if (!left_set[ed.source] || !right_set[ed.target]) continue;
+				let li = left_idx[ed.source];
+				let w = (ed.bps >= 128 ? (10.0 + ed.bps / 1024.0) : 1.0) + (ed.count ?? 1) * 0.25;
+				bary_sum[ed.target] = (bary_sum[ed.target] ?? 0.0) + li * w;
+				bary_w[ed.target] = (bary_w[ed.target] ?? 0.0) + w;
+			}
+			let bary_val = {};
+			for (let rn in kept_right) {
+				let tw = bary_w[rn.id] ?? 0.0;
+				bary_val[rn.id] = tw > 0.0 ? (bary_sum[rn.id] / tw) : 9999.0;
+			}
+			sort(kept_right, (a, b) => {
+				let diff = bary_val[a.id] - bary_val[b.id];
+				if (diff < -0.001) return -1;
+				if (diff > 0.001) return 1;
+				return orig_rank[a.id] - orig_rank[b.id];
+			});
 		}
 
 		let nodes_left = map(kept_left, ln => ({

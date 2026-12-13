@@ -67,10 +67,20 @@ function mount(root, api) {
 	var pollIntervalMs = 3000;
 	var lastSnap = null;
 	var inFlight = false;
+	var activeTab = 'overview';
 
-	// M3 Interactive Overlays: Connections Modal, Client Detail Drawer, Settings Modal
-	var connectionsModal = connectionsMod.createConnectionsModal({
-		connections: api.connections
+	// Interactive Views & Overlays: Inline Connections Tab, Client Detail Drawer, Settings Modal
+	var tabConnCount = el('span', { 'class': 'nd-tab-badge', 'text': '0', 'hidden': true });
+
+	function syncTabConnCount(n) {
+		if (n == null || !Number.isFinite(Number(n))) return;
+		tabConnCount.textContent = Number(n).toLocaleString();
+		tabConnCount.hidden = false;
+	}
+
+	var connectionsPanel = connectionsMod.createConnectionsPanel({
+		connections: api.connections,
+		onTotalChange: syncTabConnCount
 	});
 
 	var clientDrawer = drawerMod.createClientDrawer({
@@ -78,7 +88,7 @@ function mount(root, api) {
 		staticIpGet: api.staticIpGet,
 		staticIpSave: api.staticIpSave,
 		onChanged: function() { poll(false); },
-		onOpenConnections: function(opts) { connectionsModal.open(opts); }
+		onOpenConnections: function(opts) { setActiveTab('connections', opts); }
 	});
 
 	var settingsModal = settingsMod.createSettingsModal({
@@ -88,8 +98,50 @@ function mount(root, api) {
 		onSaved: function() { poll(false); }
 	});
 
-	// Header & status strip
+	// Header, page tabs & status strip
 	var titleEl = el('h2', { 'class': 'nd-title', 'text': 'OpenWrt' });
+
+	var tabOverviewBtn = el('button', {
+		'type': 'button',
+		'role': 'tab',
+		'id': 'nd-tab-overview',
+		'class': 'nd-page-tab',
+		'aria-selected': 'true',
+		'tabindex': '0',
+		'onclick': function() { setActiveTab('overview'); }
+	}, [core.icon('chart', 14), el('span', { 'text': '概览' })]);
+
+	var tabConnectionsBtn = el('button', {
+		'type': 'button',
+		'role': 'tab',
+		'id': 'nd-tab-connections',
+		'class': 'nd-page-tab',
+		'aria-selected': 'false',
+		'tabindex': '-1',
+		'onclick': function() { setActiveTab('connections'); }
+	}, [core.icon('link', 14), el('span', { 'text': '实时连接' }), tabConnCount]);
+
+	var pageTabs = [tabOverviewBtn, tabConnectionsBtn];
+	var pageTabList = el('div', {
+		'class': 'nd-page-tabs',
+		'role': 'tablist',
+		'aria-label': '视图切换',
+		'onkeydown': function(ev) {
+			var idx = pageTabs.indexOf(ev.target);
+			if (idx < 0) return;
+			var nextIdx = -1;
+			if (ev.key === 'ArrowRight') nextIdx = (idx + 1) % pageTabs.length;
+			else if (ev.key === 'ArrowLeft') nextIdx = (idx - 1 + pageTabs.length) % pageTabs.length;
+			else if (ev.key === 'Home') nextIdx = 0;
+			else if (ev.key === 'End') nextIdx = pageTabs.length - 1;
+			if (nextIdx >= 0) {
+				ev.preventDefault();
+				pageTabs.forEach(function(b, i) { b.setAttribute('tabindex', i === nextIdx ? '0' : '-1'); });
+				if (typeof pageTabs[nextIdx].focus === 'function')
+					pageTabs[nextIdx].focus();
+			}
+		}
+	}, pageTabs);
 	var settingsBtn = el('button', {
 		'type': 'button',
 		'class': 'nd-head-btn',
@@ -176,7 +228,7 @@ function mount(root, api) {
 			if (typeof api.openConnections === 'function')
 				api.openConnections(lastSnap);
 			else
-				connectionsModal.open({});
+				setActiveTab('connections', { ip: '', q: '', view: 'graph', reset: true });
 		},
 		'onkeydown': function(ev) {
 			if (ev.key === 'Enter' || ev.key === ' ') {
@@ -291,11 +343,12 @@ function mount(root, api) {
 		portsGridEl
 	]);
 
-	var shell = el('div', { 'class': 'nd-shell' }, [
-		el('div', { 'class': 'nd-header' }, [
-			titleEl,
-			el('div', { 'class': 'nd-header-actions' }, [settingsBtn, rebootBtn])
-		]),
+	var overviewPanelEl = el('div', {
+		'class': 'nd-tab-panel',
+		'role': 'tabpanel',
+		'id': 'nd-panel-overview',
+		'aria-labelledby': 'nd-tab-overview'
+	}, [
 		bannerEl,
 		el('div', { 'class': 'nd-kpi-grid' }, [
 			downCard,
@@ -314,11 +367,54 @@ function mount(root, api) {
 				wifiCard
 			])
 		]),
-		portsCard,
+		portsCard
+	]);
+
+	var connectionsPanelEl = el('div', {
+		'class': 'nd-tab-panel',
+		'role': 'tabpanel',
+		'id': 'nd-panel-connections',
+		'aria-labelledby': 'nd-tab-connections',
+		'hidden': true
+	}, [
+		connectionsPanel.el
+	]);
+
+	var shell = el('div', { 'class': 'nd-shell' }, [
+		el('div', { 'class': 'nd-header' }, [
+			el('div', { 'class': 'nd-header-left' }, [titleEl, pageTabList]),
+			el('div', { 'class': 'nd-header-actions' }, [settingsBtn, rebootBtn])
+		]),
+		overviewPanelEl,
+		connectionsPanelEl,
 		clientDrawer.el,
-		connectionsModal.el,
 		settingsModal.el
 	]);
+
+	function setActiveTab(next, opts) {
+		var target = next === 'connections' ? 'connections' : 'overview';
+		var changed = activeTab !== target;
+		activeTab = target;
+
+		tabOverviewBtn.setAttribute('aria-selected', target === 'overview' ? 'true' : 'false');
+		tabOverviewBtn.setAttribute('tabindex', target === 'overview' ? '0' : '-1');
+		tabConnectionsBtn.setAttribute('aria-selected', target === 'connections' ? 'true' : 'false');
+		tabConnectionsBtn.setAttribute('tabindex', target === 'connections' ? '0' : '-1');
+
+		overviewPanelEl.hidden = target !== 'overview';
+		connectionsPanelEl.hidden = target !== 'connections';
+
+		if (target === 'connections') {
+			clearTimeout(pollTimer);
+			connectionsPanel.activate(opts);
+			if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && (window.scrollY || 0) > 120) {
+				window.scrollTo({ top: 0, behavior: 'auto' });
+			}
+		} else {
+			connectionsPanel.deactivate();
+			if (changed) poll(false);
+		}
+	}
 
 	var lastRadiosKey = '';
 	var lastPortsKey = '';
@@ -742,6 +838,7 @@ function mount(root, api) {
 		var cMax = conns.max != null ? Number(conns.max) : null;
 		connCountEl.textContent = cCount != null ? cCount.toLocaleString() : '—';
 		connMaxEl.textContent = cMax != null ? (' / ' + cMax.toLocaleString()) : '';
+		if (cCount != null) syncTabConnCount(cCount);
 		var cPct = (cCount != null && cMax > 0) ? Math.min(100, (cCount / cMax) * 100) : 0;
 		connFillEl.style.width = (cCount > 0 ? Math.max(2, cPct) : 0) + '%';
 		connFillEl.className = 'nd-progress-fill ' + (cPct >= 80 ? 'is-danger' : (cPct >= 60 ? 'is-warn' : 'is-up'));
@@ -772,7 +869,7 @@ function mount(root, api) {
 
 	function scheduleNextPoll(delayMs) {
 		clearTimeout(pollTimer);
-		if (destroyed || (typeof document !== 'undefined' && document.hidden))
+		if (destroyed || activeTab !== 'overview' || (typeof document !== 'undefined' && document.hidden))
 			return;
 		var wait = delayMs != null ? delayMs : (fastPollCount > 0 ? 1500 : pollIntervalMs);
 		pollTimer = setTimeout(function() {
@@ -780,6 +877,8 @@ function mount(root, api) {
 				destroy();
 				return;
 			}
+			if (activeTab !== 'overview')
+				return;
 			if (fastPollCount > 0)
 				fastPollCount--;
 			poll(false);
@@ -823,8 +922,11 @@ function mount(root, api) {
 			return;
 		if (document.hidden) {
 			clearTimeout(pollTimer);
+			connectionsPanel.setHidden(true);
 		} else {
-			poll(false);
+			connectionsPanel.setHidden(false);
+			if (activeTab === 'overview')
+				poll(false);
 		}
 	}
 
@@ -836,7 +938,7 @@ function mount(root, api) {
 		exitCard.destroy();
 		trafficChart.destroy();
 		clientDrawer.destroy();
-		connectionsModal.destroy();
+		connectionsPanel.destroy();
 		settingsModal.destroy();
 		if (typeof document !== 'undefined')
 			document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -858,7 +960,11 @@ function mount(root, api) {
 
 	return {
 		destroy: destroy,
-		refresh: function() { poll(false); },
+		refresh: function() {
+			if (activeTab === 'connections') connectionsPanel.refresh();
+			else poll(false);
+		},
+		setActiveTab: setActiveTab,
 		applySnapshot: applySnapshot
 	};
 }

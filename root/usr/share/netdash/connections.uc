@@ -21,8 +21,20 @@ import {
 } from './connections_graph.uc';
 
 const RATE_STATE_PATH = '/tmp/netdash-conn-rate.tsv';
-const RATE_STATE_TMP = '/tmp/netdash-conn-rate.tsv.new';
 const MAX_RATE_TRACKED = 4096;
+const META_CACHE_TTL = 10.0;
+
+let mem_rate_state = null;
+let mem_meta_cache = null;
+
+function invalidate_connections_cache() {
+	mem_meta_cache = null;
+}
+
+function reset_connections_state() {
+	mem_rate_state = null;
+	mem_meta_cache = null;
+}
 
 function read_num(path) {
 	let v = fs.readfile(path);
@@ -142,7 +154,6 @@ function load_hosts_map() {
 function query_connections(req, call_fn, opts) {
 	req = req ?? {};
 	opts = opts ?? {};
-	let cfg = opts.cfg ?? cursor();
 
 	let filter_ip = type(req.ip) == 'string' ? trim(req.ip) : '';
 	let filter_proto = type(req.proto) == 'string' ? lc(trim(req.proto)) : '';
@@ -158,144 +169,195 @@ function query_connections(req, call_fn, opts) {
 	if (limit != limit || limit < 10) limit = 200;
 	if (limit > 500) limit = 500;
 
-	// Custom device metadata
-	let custom_by_mac = {};
-	cfg.foreach('netdash', 'device', (s) => {
-		let nm = normalize_mac(s.mac);
-		if (!nm) return;
-		custom_by_mac[nm] = {
-			name: (type(s.name) == 'string' && length(trim(s.name))) ? trim(s.name) : null,
-			icon: (type(s.icon) == 'string' && length(trim(s.icon))) ? trim(s.icon) : null
-		};
-	});
+	let mono = opts.mono ?? read_uptime();
 
-	// LAN devices, subnets & router self IPs
-	let dump = call_fn('network.interface', 'dump', {});
-	let dump_list = type(dump.interface) == 'array' ? dump.interface : [];
-	let router_ips = collect_router_ips(dump_list);
-	router_ips['127.0.0.1'] = true;
-	router_ips['0000:0000:0000:0000:0000:0000:0000:0001'] = true;
-
-	let lan_subnets = [];
-	let lan_devs = {};
-	let router_macs = {};
-	let lan_primary_ip = null;
-	for (let item in dump_list) {
-		let iname = item?.interface;
-		let ldev = item?.l3_device ?? item?.device;
-		if (iname != 'lan' && !(type(ldev) == 'string' && substr(ldev, 0, 3) == 'br-'))
-			continue;
-		if (type(ldev) == 'string' && length(ldev)) {
-			lan_devs[ldev] = true;
-			let lmac = normalize_mac(fs.readfile('/sys/class/net/' + ldev + '/address'));
-			if (lmac) router_macs[lmac] = true;
+	// Per-call IP canonicalization / display memoization
+	let canon_cache = {};
+	let disp_cache = {};
+	function canon_fast(ip) {
+		if (type(ip) != 'string' || !length(ip)) return '';
+		let c = canon_cache[ip];
+		if (c == null) {
+			c = canon_ip(ip);
+			canon_cache[ip] = c;
 		}
-		for (let a in (item?.['ipv4-address'] ?? [])) {
-			if (!lan_primary_ip && is_valid_ipv4(a?.address))
-				lan_primary_ip = a.address;
-			let base = ipv4_to_int(a?.address);
-			let plen = type(a?.mask) == 'int' ? a.mask : 24;
-			if (base != null && plen >= 0 && plen <= 32) {
-				let shift_bits = 32 - plen;
-				push(lan_subnets, { base: base >> shift_bits, shift: shift_bits });
+		return c;
+	}
+	function disp_fast(ip) {
+		if (type(ip) != 'string' || !length(ip)) return '';
+		let d = disp_cache[ip];
+		if (d == null) {
+			d = format_display_ip(ip);
+			disp_cache[ip] = d;
+		}
+		return d;
+	}
+
+	let can_cache_meta = !!opts.in_rpcd &&
+		!exists(opts, 'lines') &&
+		!exists(opts, 'raw_neigh') &&
+		!exists(opts, 'hosts_map') &&
+		!exists(opts, 'lease_files') &&
+		!exists(opts, 'cfg');
+
+	let router_ips, lan_primary_ip, ip_map, hosts_map;
+
+	if (can_cache_meta && mem_meta_cache && mono != null &&
+		(mono - mem_meta_cache.mono) >= 0 && (mono - mem_meta_cache.mono) < META_CACHE_TTL) {
+		router_ips = mem_meta_cache.router_ips;
+		lan_primary_ip = mem_meta_cache.lan_primary_ip;
+		ip_map = mem_meta_cache.ip_map;
+		hosts_map = mem_meta_cache.hosts_map;
+	} else {
+		let cfg = opts.cfg ?? cursor();
+
+		// Custom device metadata
+		let custom_by_mac = {};
+		cfg.foreach('netdash', 'device', (s) => {
+			let nm = normalize_mac(s.mac);
+			if (!nm) return;
+			custom_by_mac[nm] = {
+				name: (type(s.name) == 'string' && length(trim(s.name))) ? trim(s.name) : null,
+				icon: (type(s.icon) == 'string' && length(trim(s.icon))) ? trim(s.icon) : null
+			};
+		});
+
+		// LAN devices, subnets & router self IPs
+		let dump = call_fn('network.interface', 'dump', {});
+		let dump_list = type(dump.interface) == 'array' ? dump.interface : [];
+		router_ips = collect_router_ips(dump_list);
+		router_ips['127.0.0.1'] = true;
+		router_ips['0000:0000:0000:0000:0000:0000:0000:0001'] = true;
+
+		let lan_subnets = [];
+		let lan_devs = {};
+		let router_macs = {};
+		lan_primary_ip = null;
+		for (let item in dump_list) {
+			let iname = item?.interface;
+			let ldev = item?.l3_device ?? item?.device;
+			if (iname != 'lan' && !(type(ldev) == 'string' && substr(ldev, 0, 3) == 'br-'))
+				continue;
+			if (type(ldev) == 'string' && length(ldev)) {
+				lan_devs[ldev] = true;
+				let lmac = normalize_mac(fs.readfile('/sys/class/net/' + ldev + '/address'));
+				if (lmac) router_macs[lmac] = true;
+			}
+			for (let a in (item?.['ipv4-address'] ?? [])) {
+				if (!lan_primary_ip && is_valid_ipv4(a?.address))
+					lan_primary_ip = a.address;
+				let base = ipv4_to_int(a?.address);
+				let plen = type(a?.mask) == 'int' ? a.mask : 24;
+				if (base != null && plen >= 0 && plen <= 32) {
+					let shift_bits = 32 - plen;
+					push(lan_subnets, { base: base >> shift_bits, shift: shift_bits });
+				}
 			}
 		}
-	}
 
-	function in_lan_subnet(ip) {
-		let v = ipv4_to_int(ip);
-		if (v == null) return false;
-		for (let s in lan_subnets) {
-			if ((v >> s.shift) == s.base) return true;
+		function in_lan_subnet(ip) {
+			let v = ipv4_to_int(ip);
+			if (v == null) return false;
+			for (let s in lan_subnets) {
+				if ((v >> s.shift) == s.base) return true;
+			}
+			return false;
 		}
-		return false;
-	}
 
-	let ip_map = {};
-	let verified_macs = {};
-	let raw_neigh = exists(opts, 'raw_neigh') ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
-	let hosts_map = opts.hosts_map ?? load_hosts_map();
-	let host_opts = {
-		in_rpcd: !!opts.in_rpcd,
-		lease_files: opts.lease_files,
-		raw_neigh,
-		hosts_map
-	};
-	let leases = read_dhcp_leases(cfg, call_fn, host_opts);
-	for (let lease in (leases.dhcp_leases ?? [])) {
-		let lmac = normalize_mac(lease?.macaddr);
-		if (!lmac || !lease?.ipaddr || router_macs[lmac]) continue;
-		verified_macs[lmac] = true;
-		let k = canon_ip(lease.ipaddr);
-		if (length(k) && !router_ips[k]) {
+		ip_map = {};
+		let verified_macs = {};
+		let raw_neigh = exists(opts, 'raw_neigh') ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
+		hosts_map = opts.hosts_map ?? load_hosts_map();
+		let host_opts = {
+			in_rpcd: !!opts.in_rpcd,
+			lease_files: opts.lease_files,
+			raw_neigh,
+			hosts_map
+		};
+		let leases = read_dhcp_leases(cfg, call_fn, host_opts);
+		for (let lease in (leases.dhcp_leases ?? [])) {
+			let lmac = normalize_mac(lease?.macaddr);
+			if (!lmac || !lease?.ipaddr || router_macs[lmac]) continue;
+			verified_macs[lmac] = true;
+			let k = canon_fast(lease.ipaddr);
+			if (length(k) && !router_ips[k]) {
+				let cust = custom_by_mac[lmac];
+				ip_map[k] = {
+					ip: disp_fast(lease.ipaddr),
+					mac: lmac,
+					name: cust?.name ?? lease.hostname ?? lmac,
+					icon: cust?.icon ?? null
+				};
+			}
+		}
+
+		let hints = read_host_hints(cfg, call_fn, {
+			in_rpcd: !!opts.in_rpcd,
+			leases_by_mac: leases.by_mac,
+			raw_neigh,
+			hosts_map
+		});
+		for (let line in split(raw_neigh ?? '', '\n')) {
+			let m = match(line, /^([0-9a-fA-F:.]+)\s+dev\s+([A-Za-z0-9_.:-]+).*lladdr\s+([0-9a-fA-F:]{17})/);
+			if (!m || (length(keys(lan_devs)) && !lan_devs[m[2]])) continue;
+			let lmac = normalize_mac(m[3]);
+			if (!lmac || router_macs[lmac]) continue;
+			verified_macs[lmac] = true;
+			let k = canon_fast(m[1]);
+			if (length(k) && !router_ips[k] && !ip_map[k]) {
+				let cust = custom_by_mac[lmac];
+				let hname = hints[lmac]?.name ?? hints[uc(lmac)]?.name ?? null;
+				ip_map[k] = { ip: disp_fast(m[1]), mac: lmac, name: cust?.name ?? hname ?? lmac, icon: cust?.icon ?? null };
+			}
+		}
+
+		for (let mac, v in hints) {
+			let lmac = normalize_mac(mac);
+			if (!lmac || router_macs[lmac]) continue;
 			let cust = custom_by_mac[lmac];
-			ip_map[k] = {
-				ip: format_display_ip(lease.ipaddr),
-				mac: lmac,
-				name: cust?.name ?? lease.hostname ?? lmac,
-				icon: cust?.icon ?? null
-			};
+			let label = cust?.name ?? v?.name ?? lmac;
+			for (let ip in (v?.ipaddrs ?? [])) {
+				let k = canon_fast(ip);
+				if (!length(k) || router_ips[k]) continue;
+				if (!ip_map[k] && (verified_macs[lmac] || in_lan_subnet(ip)))
+					ip_map[k] = { ip: disp_fast(ip), mac: lmac, name: label, icon: cust?.icon ?? null };
+				else if (ip_map[k] && ip_map[k].name == lmac)
+					ip_map[k].name = label;
+			}
+			for (let ip6 in (v?.ip6addrs ?? [])) {
+				let k = canon_fast(ip6);
+				if (!length(k) || router_ips[k] || !verified_macs[lmac]) continue;
+				if (!ip_map[k])
+					ip_map[k] = { ip: disp_fast(ip6), mac: lmac, name: label, icon: cust?.icon ?? null };
+			}
+		}
+
+		if (can_cache_meta && mono != null) {
+			mem_meta_cache = { mono, router_ips, lan_primary_ip, ip_map, hosts_map };
 		}
 	}
 
-	let hints = read_host_hints(cfg, call_fn, {
-		in_rpcd: !!opts.in_rpcd,
-		leases_by_mac: leases.by_mac,
-		raw_neigh,
-		hosts_map
-	});
-	for (let line in split(raw_neigh ?? '', '\n')) {
-		let m = match(line, /^([0-9a-fA-F:.]+)\s+dev\s+([A-Za-z0-9_.:-]+).*lladdr\s+([0-9a-fA-F:]{17})/);
-		if (!m || (length(keys(lan_devs)) && !lan_devs[m[2]])) continue;
-		let lmac = normalize_mac(m[3]);
-		if (!lmac || router_macs[lmac]) continue;
-		verified_macs[lmac] = true;
-		let k = canon_ip(m[1]);
-		if (length(k) && !router_ips[k] && !ip_map[k]) {
-			let cust = custom_by_mac[lmac];
-			let hname = hints[lmac]?.name ?? hints[uc(lmac)]?.name ?? null;
-			ip_map[k] = { ip: format_display_ip(m[1]), mac: lmac, name: cust?.name ?? hname ?? lmac, icon: cust?.icon ?? null };
-		}
-	}
-
-	for (let mac, v in hints) {
-		let lmac = normalize_mac(mac);
-		if (!lmac || router_macs[lmac]) continue;
-		let cust = custom_by_mac[lmac];
-		let label = cust?.name ?? v?.name ?? lmac;
-		for (let ip in (v?.ipaddrs ?? [])) {
-			let k = canon_ip(ip);
-			if (!length(k) || router_ips[k]) continue;
-			if (!ip_map[k] && (verified_macs[lmac] || in_lan_subnet(ip)))
-				ip_map[k] = { ip: format_display_ip(ip), mac: lmac, name: label, icon: cust?.icon ?? null };
-			else if (ip_map[k] && ip_map[k].name == lmac)
-				ip_map[k].name = label;
-		}
-		for (let ip6 in (v?.ip6addrs ?? [])) {
-			let k = canon_ip(ip6);
-			if (!length(k) || router_ips[k] || !verified_macs[lmac]) continue;
-			if (!ip_map[k])
-				ip_map[k] = { ip: format_display_ip(ip6), mac: lmac, name: label, icon: cust?.icon ?? null };
-		}
-	}
-
-	let filter_ip_canon = (length(filter_ip) && filter_ip != '__router__') ? canon_ip(filter_ip) : '';
+	let filter_ip_canon = (length(filter_ip) && filter_ip != '__router__') ? canon_fast(filter_ip) : '';
 	let filter_mac = length(filter_ip_canon)
 		? (ip_map[filter_ip_canon]?.mac ?? normalize_mac(filter_ip))
 		: null;
 
-	// Live per-flow rate state
-	let mono = opts.mono ?? read_uptime();
+	// Live per-flow rate state (in-memory inside persistent rpcd VM; file TSV fallback otherwise)
+	let use_mem_rate = !!opts.in_rpcd && !opts.rate_state_path;
 	let rate_path = opts.rate_state_path ?? RATE_STATE_PATH;
 	let rate_tmp = rate_path + '.new';
 	let prev_state = null;
 	if (want_graph || want_list) {
-		let raw_st = fs.readfile(rate_path);
-		if (raw_st) prev_state = parse_rate_state_tsv(raw_st);
+		if (use_mem_rate) {
+			prev_state = mem_rate_state;
+		} else {
+			let raw_st = fs.readfile(rate_path);
+			if (raw_st) prev_state = parse_rate_state_tsv(raw_st);
+		}
 	}
 	let dt = (prev_state && mono != null) ? (mono - prev_state.mono) : null;
 	let rate_ready = (dt != null && dt >= 0.4 && dt <= 15.0);
-	let save_rate = (mono != null && (dt == null || dt >= 0.4));
+	let save_rate = (mono != null && (dt == null || dt < 0 || dt >= 0.4));
 	let next_flows = {};
 	let next_flows_cnt = 0;
 	let next_truncated = false;
@@ -336,9 +398,9 @@ function query_connections(req, call_fn, opts) {
 			summary.other++;
 		}
 
-		let s1c = canon_ip(d.s1);
-		let d1c = canon_ip(d.d1);
-		let s2c = d.s2 ? canon_ip(d.s2) : '';
+		let s1c = canon_fast(d.s1);
+		let d1c = canon_fast(d.d1);
+		let s2c = d.s2 ? canon_fast(d.s2) : '';
 
 		let m_s1 = ip_map[s1c];
 		let m_d1 = ip_map[d1c];
@@ -347,9 +409,9 @@ function query_connections(req, call_fn, opts) {
 		let dev_info = null;
 		let is_router = false;
 		let remote_canon = d1c;
-		let remote_disp = format_display_ip(d.d1);
+		let remote_disp = disp_fast(d.d1);
 		let remote_port = d.dp1;
-		let local_ip = format_display_ip(d.s1);
+		let local_ip = disp_fast(d.s1);
 		let local_port = d.sp1;
 		let rx_bytes = d.b2;
 		let tx_bytes = d.b1;
@@ -359,7 +421,7 @@ function query_connections(req, call_fn, opts) {
 		} else if (m_d1 || m_s2) {
 			dev_info = m_d1 ?? m_s2;
 			remote_canon = s1c;
-			remote_disp = format_display_ip(d.s1);
+			remote_disp = disp_fast(d.s1);
 			remote_port = d.sp1;
 			local_ip = dev_info.ip;
 			local_port = d.dp1;
@@ -370,12 +432,15 @@ function query_connections(req, call_fn, opts) {
 		} else if (router_ips[d1c]) {
 			is_router = true;
 			remote_canon = s1c;
-			remote_disp = format_display_ip(d.s1);
+			remote_disp = disp_fast(d.s1);
 			remote_port = d.sp1;
-			local_ip = format_display_ip(d.d1);
+			local_ip = disp_fast(d.d1);
 			local_port = d.dp1;
 			rx_bytes = d.b1;
 			tx_bytes = d.b2;
+		} else if (is_fake_ip(s1c)) {
+			// Local proxy TUN (e.g. mihomo/sing-box 198.18.0.x) belongs to router traffic
+			is_router = true;
 		}
 
 		let dev_key = is_router ? '__router__' : (dev_info ? (dev_info.mac || dev_info.ip) : s1c);
@@ -497,8 +562,11 @@ function query_connections(req, call_fn, opts) {
 	}
 
 	if (save_rate && !opts.no_write_rate) {
-		if (fs.writefile(rate_tmp, serialize_rate_state_tsv(mono, next_truncated, next_flows)))
+		if (use_mem_rate) {
+			mem_rate_state = { mono, truncated: next_truncated, flows: next_flows };
+		} else if (fs.writefile(rate_tmp, serialize_rate_state_tsv(mono, next_truncated, next_flows))) {
 			fs.rename(rate_tmp, rate_path);
+		}
 	}
 
 	let devices = values(dev_counts);
@@ -538,5 +606,7 @@ function query_connections(req, call_fn, opts) {
 
 export {
 	parse_conntrack_detail,
-	query_connections
+	query_connections,
+	invalidate_connections_cache,
+	reset_connections_state
 };

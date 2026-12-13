@@ -79,7 +79,7 @@ function ensureStylesheet() {
 	link.id = id;
 	link.rel = 'stylesheet';
 	var baseHref = L.resource('netdash/netdash.css');
-	link.href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'ndv=1.0.0-2';
+	link.href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'ndv=1.0.0-3';
 	document.head.appendChild(link);
 }
 

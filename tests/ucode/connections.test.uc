@@ -11,7 +11,11 @@ import {
 	compute_single_flow_rate,
 	create_graph_accumulator
 } from '../../root/usr/share/netdash/connections_graph.uc';
-import { parse_conntrack_detail, query_connections } from '../../root/usr/share/netdash/connections.uc';
+import {
+	parse_conntrack_detail,
+	query_connections,
+	reset_connections_state
+} from '../../root/usr/share/netdash/connections.uc';
 
 function assert(cond, msg) {
 	if (!cond) {
@@ -185,6 +189,67 @@ let res_filtered = query_connections(
 assert_eq(res_filtered.matched, 1, 'filtered matched 1 Fake-IP connection');
 assert_eq(length(res_filtered.items), 1, 'filtered items length 1');
 assert_eq(res_filtered.items[0].device, '主力笔记本', 'filtered item preserves custom name');
+
+// 7. Fake-IP TUN source (e.g. mihomo 198.18.0.2) is attributed to router, not a ghost LAN device
+let tun_lines = [
+	'ipv4 2 tcp 6 431000 ESTABLISHED src=198.18.0.2 dst=154.17.236.233 sport=40123 dport=12628 packets=20 bytes=2000 src=154.17.236.233 dst=100.64.1.10 sport=12628 dport=40123 packets=30 bytes=9000 [ASSURED]'
+];
+let res_tun = query_connections(
+	{ view: 'both', scope: 'external', weight: 'count' },
+	call_fn,
+	{ cfg: cursor(), lines: tun_lines, raw_neigh: '', ct_max: 65536, mono: 200.0, rate_state_path: rate_tmp_path, no_write_rate: true, hosts_map: {} }
+);
+assert_eq(length(res_tun.devices), 1, 'TUN source merges into single router entry');
+assert_eq(res_tun.devices[0].id, '__router__', '198.18.0.2 TUN source attributed to __router__');
+assert_eq(res_tun.devices[0].name, '路由器自身', '198.18.0.2 TUN source labeled 路由器自身');
+assert_eq(res_tun.graph.left[0].id, '__router__', 'graph left node is __router__');
+assert_eq(res_tun.graph.right[0].ip, '154.17.236.233', 'proxy server remains right target');
+
+// 8. Barycenter right-node ordering minimizes edge crossings
+let acc_bary = create_graph_accumulator({ scope: 'external', weight: 'count', router_ips, ip_map });
+// Device A (higher total count -> left[0]) connects to Target Low (2 flows) and Target Mid (2 flows)
+for (let i = 0; i < 2; i++) {
+	acc_bary.add({
+		dev_key: 'dev-a', dev_name: 'DevA', dev_ip: '192.168.1.10', is_router: false,
+		remote_canon: '1.1.1.1', remote_disp: '1.1.1.1', remote_port: 443,
+		proto: 'tcp', state_group: 'established', bytes: 100, rx_bytes: 50, tx_bytes: 50, rx_bps: 0, tx_bps: 0
+	});
+	acc_bary.add({
+		dev_key: 'dev-a', dev_name: 'DevA', dev_ip: '192.168.1.10', is_router: false,
+		remote_canon: '8.8.8.8', remote_disp: '8.8.8.8', remote_port: 443,
+		proto: 'tcp', state_group: 'established', bytes: 100, rx_bytes: 50, tx_bytes: 50, rx_bps: 0, tx_bps: 0
+	});
+}
+// Device B (lower total count -> left[1]) connects to Target High (3 flows)
+for (let i = 0; i < 3; i++) {
+	acc_bary.add({
+		dev_key: 'dev-b', dev_name: 'DevB', dev_ip: '192.168.1.20', is_router: false,
+		remote_canon: '9.9.9.9', remote_disp: '9.9.9.9', remote_port: 443,
+		proto: 'tcp', state_group: 'established', bytes: 100, rx_bytes: 50, tx_bytes: 50, rx_bps: 0, tx_bps: 0
+	});
+}
+let g_bary = acc_bary.finish({ rate_ready: false });
+assert_eq(g_bary.left[0].id, 'dev-a', 'DevA at left[0]');
+assert_eq(g_bary.left[1].id, 'dev-b', 'DevB at left[1]');
+assert_eq(g_bary.right[2].id, '9.9.9.9', 'DevB target placed at bottom to eliminate crossings');
+
+// 9. In-memory rate state in rpcd mode avoids disk TSV writes while computing live rates
+reset_connections_state();
+let rpcd_r1 = query_connections(
+	{ view: 'graph', scope: 'external', weight: 'rate' },
+	call_fn,
+	{ in_rpcd: true, cfg: cursor(), lines: sample_lines_t1, raw_neigh: '', ct_max: 65536, mono: 300.0, hosts_map: {} }
+);
+let rpcd_r2 = query_connections(
+	{ view: 'graph', scope: 'external', weight: 'rate' },
+	call_fn,
+	{ in_rpcd: true, cfg: cursor(), lines: sample_lines_t2, raw_neigh: '', ct_max: 65536, mono: 303.0, hosts_map: {} }
+);
+assert_eq(rpcd_r1.rate_ready, false, 'rpcd mem pass 1 rate_ready false');
+assert_eq(rpcd_r2.rate_ready, true, 'rpcd mem pass 2 rate_ready true');
+let rpcd_fake = filter(rpcd_r2.graph.right, n => n.fake_ip)[0];
+assert_eq(rpcd_fake.rx_bps, 30000, 'rpcd in-memory rate matches 30000 B/s');
+reset_connections_state();
 
 fs.unlink(rate_tmp_path);
 print('ALL_CONNECTIONS_TESTS_PASSED\n');

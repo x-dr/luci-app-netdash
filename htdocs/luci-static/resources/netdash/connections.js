@@ -2,13 +2,16 @@
 'require baseclass';
 'require netdash.core as core';
 
-// Realtime Connections Modal: dual view (SVG live flow graph + filterable list), Fake-IP badges, and click drill-down.
+// Realtime Connections Tab Panel: flicker-free incremental updates, compact SVG flow graph, Fake-IP badges, and click drill-down.
+
+var MAX_ANIMATED_FLOWS = 6;
+var MAX_EDGE_PILLS = 6;
 
 function calcEdgeWidth(link, maxMetric, weight) {
 	var v = weight === 'bytes' ? (link.bytes || 0) : (weight === 'count' ? (link.count || 0) : (link.bps || 0));
 	if (!maxMetric || v <= 0) return 1.5;
 	var norm = Math.log10(1 + v) / Math.log10(1 + maxMetric);
-	return Math.max(1.5, Math.min(7.5, 1.5 + norm * 6));
+	return Math.max(1.5, Math.min(7, 1.5 + norm * 5.5));
 }
 
 function edgeToneClass(link) {
@@ -17,6 +20,16 @@ function edgeToneClass(link) {
 	if (link.state === 'connecting') return 'is-connecting';
 	if (link.state === 'closing') return 'is-closing';
 	return 'is-idle';
+}
+
+function bezierPoint(x1, y1, cx, x2, y2, t) {
+	var u = 1 - t;
+	var u2 = u * u;
+	var t2 = t * t;
+	return {
+		x: u2 * u * x1 + 3 * u2 * t * cx + 3 * u * t2 * cx + t2 * t * x2,
+		y: u2 * u * y1 + 3 * u2 * t * y1 + 3 * u * t2 * y2 + t2 * t * y2
+	};
 }
 
 function renderFlowGraph(graph, opts) {
@@ -32,29 +45,31 @@ function renderFlowGraph(graph, opts) {
 		return core.el('div', { 'class': 'nd-graph-empty', 'text': '当前筛选条件下暂无可展示的连接流向' });
 	}
 
-	var W = 940;
-	var nodeW = 244;
-	var nodeH = 54;
-	var gapY = 10;
-	var padX = 14;
-	var padY = 14;
+	var W = 1140;
+	var nodeW = 276;
+	var nodeH = 44;
+	var gapY = 8;
+	var padX = 12;
+	var padY = 22;
 	var leftX = padX;
 	var rightX = W - padX - nodeW;
 	var rowCount = Math.max(left.length, right.length);
-	var H = Math.max(220, padY * 2 + rowCount * nodeH + Math.max(0, rowCount - 1) * gapY);
+	var H = Math.max(200, padY * 2 + rowCount * nodeH + Math.max(0, rowCount - 1) * gapY);
 
 	var leftPos = {};
 	var leftSpan = left.length * nodeH + Math.max(0, left.length - 1) * gapY;
 	var leftStart = padY + Math.max(0, (H - padY * 2 - leftSpan) / 2);
 	left.forEach(function(n, i) {
-		leftPos[n.id] = { x: leftX, y: leftStart + i * (nodeH + gapY), cy: leftStart + i * (nodeH + gapY) + nodeH / 2, node: n };
+		var y = leftStart + i * (nodeH + gapY);
+		leftPos[n.id] = { x: leftX, y: y, cy: y + nodeH / 2, node: n };
 	});
 
 	var rightPos = {};
 	var rightSpan = right.length * nodeH + Math.max(0, right.length - 1) * gapY;
 	var rightStart = padY + Math.max(0, (H - padY * 2 - rightSpan) / 2);
 	right.forEach(function(n, i) {
-		rightPos[n.id] = { x: rightX, y: rightStart + i * (nodeH + gapY), cy: rightStart + i * (nodeH + gapY) + nodeH / 2, node: n };
+		var y = rightStart + i * (nodeH + gapY);
+		rightPos[n.id] = { x: rightX, y: y, cy: y + nodeH / 2, node: n };
 	});
 
 	var maxMetric = 0;
@@ -74,15 +89,45 @@ function renderFlowGraph(graph, opts) {
 		});
 	}
 
+	// Select top active edges for animated flow overlay & pill labels (keeps paint cost low)
+	var visibleLinks = links.filter(function(lk) {
+		return !!(leftPos[lk.source] && rightPos[lk.target]);
+	});
+	var nonDimLinks = visibleLinks.filter(function(lk) {
+		return !(connectedNodes && !(lk.source === focusedId || lk.target === focusedId));
+	});
+
+	var animatedIds = {};
+	nonDimLinks.filter(function(lk) { return (lk.bps || 0) >= 128; })
+		.sort(function(a, b) { return (b.bps || 0) - (a.bps || 0); })
+		.slice(0, MAX_ANIMATED_FLOWS)
+		.forEach(function(lk) { animatedIds[lk.id] = true; });
+
+	var labelCandidates = nonDimLinks.filter(function(lk) {
+		return (lk.bps || 0) >= 1024 || lk.state === 'connecting';
+	}).sort(function(a, b) {
+		var ab = a.bps || 0, bb = b.bps || 0;
+		if (bb !== ab) return bb - ab;
+		return (b.connecting || 0) - (a.connecting || 0);
+	}).slice(0, MAX_EDGE_PILLS);
+
+	// Paint idle/dimmed links first so active colored streams sit cleanly on top
+	var paintLinks = visibleLinks.slice().sort(function(a, b) {
+		var ad = connectedNodes && !(a.source === focusedId || a.target === focusedId) ? 0 : 1;
+		var bd = connectedNodes && !(b.source === focusedId || b.target === focusedId) ? 0 : 1;
+		if (ad !== bd) return ad - bd;
+		var ap = (a.bps || 0) >= 128 ? 3 : (a.state === 'connecting' ? 2 : 1);
+		var bp = (b.bps || 0) >= 128 ? 3 : (b.state === 'connecting' ? 2 : 1);
+		if (ap !== bp) return ap - bp;
+		return (a.bps || 0) - (b.bps || 0);
+	});
+
 	var edgeGroup = svgEl('g', { 'class': 'nd-fg-edges' });
 	var labelGroup = svgEl('g', { 'class': 'nd-fg-edge-labels' });
-	var labeledCount = 0;
 
-	links.forEach(function(lk) {
+	paintLinks.forEach(function(lk) {
 		var s = leftPos[lk.source];
 		var t = rightPos[lk.target];
-		if (!s || !t) return;
-
 		var x1 = leftX + nodeW;
 		var y1 = s.cy;
 		var x2 = rightX;
@@ -108,38 +153,72 @@ function renderFlowGraph(graph, opts) {
 		});
 		edgeGroup.appendChild(basePath);
 
-		if (lk.bps >= 128 && !dimmed) {
+		if (animatedIds[lk.id] && !dimmed) {
 			edgeGroup.appendChild(svgEl('path', {
 				'd': d,
 				'fill': 'none',
-				'stroke-width': Math.max(1.6, sw * 0.55).toFixed(2),
+				'stroke-width': Math.max(1.6, sw * 0.52).toFixed(2),
 				'class': 'nd-fg-flow ' + tone
 			}));
 		}
+	});
 
-		if (!dimmed && labeledCount < 6 && (lk.bps >= 1024 || lk.state === 'connecting')) {
-			labeledCount++;
-			var mx = cx;
-			var my = (y1 + y2) / 2;
-			var pillText = lk.bps >= 1024
-				? ((lk.direction === 'up' ? '↑ ' : '↓ ') + core.formatRate(lk.direction === 'up' ? lk.tx_bps : lk.rx_bps))
-				: ('连接中 ×' + lk.connecting);
-			var pw = Math.max(76, pillText.length * 7.2 + 16);
-			labelGroup.appendChild(svgEl('g', { 'class': 'nd-fg-pill ' + tone }, [
-				svgEl('rect', {
-					'x': (mx - pw / 2).toFixed(1),
-					'y': (my - 11).toFixed(1),
-					'width': pw.toFixed(1),
-					'height': '22',
-					'rx': '11'
-				}),
-				svgEl('text', {
-					'x': mx.toFixed(1),
-					'y': (my + 4).toFixed(1),
-					'text-anchor': 'middle'
-				}, pillText)
-			]));
+	// Place rate / connecting pills with boundary clamping and collision avoidance
+	var placedPills = [];
+	var minPillY = padY + 12;
+	var maxPillY = H - padY - 12;
+	var candidateTs = [0.5, 0.36, 0.64];
+
+	labelCandidates.forEach(function(lk) {
+		var s = leftPos[lk.source];
+		var t = rightPos[lk.target];
+		var x1 = leftX + nodeW;
+		var y1 = s.cy;
+		var x2 = rightX;
+		var y2 = t.cy;
+		var cx = (x1 + x2) / 2;
+		var tone = edgeToneClass(lk);
+
+		var pillText = (lk.bps || 0) >= 1024
+			? ((lk.direction === 'up' ? '↑ ' : '↓ ') + core.formatRate(lk.direction === 'up' ? lk.tx_bps : lk.rx_bps))
+			: ('连接中 ×' + lk.connecting);
+		var pw = Math.max(74, pillText.length * 7.2 + 16);
+
+		var chosen = null;
+		for (var ci = 0; ci < candidateTs.length; ci++) {
+			var pt = bezierPoint(x1, y1, cx, x2, y2, candidateTs[ci]);
+			var py = Math.max(minPillY, Math.min(maxPillY, pt.y));
+			var px = pt.x;
+			var collides = false;
+			for (var pi = 0; pi < placedPills.length; pi++) {
+				var p = placedPills[pi];
+				if (Math.abs(p.y - py) < 23 && Math.abs(p.x - px) < (pw / 2 + p.w / 2 + 8)) {
+					collides = true;
+					break;
+				}
+			}
+			if (!collides) {
+				chosen = { x: px, y: py, w: pw };
+				break;
+			}
 		}
+		if (!chosen) return;
+		placedPills.push(chosen);
+
+		labelGroup.appendChild(svgEl('g', { 'class': 'nd-fg-pill ' + tone }, [
+			svgEl('rect', {
+				'x': (chosen.x - pw / 2).toFixed(1),
+				'y': (chosen.y - 10.5).toFixed(1),
+				'width': pw.toFixed(1),
+				'height': '21',
+				'rx': '10.5'
+			}),
+			svgEl('text', {
+				'x': chosen.x.toFixed(1),
+				'y': (chosen.y + 4).toFixed(1),
+				'text-anchor': 'middle'
+			}, pillText)
+		]));
 	});
 
 	var nodeGroup = svgEl('g', { 'class': 'nd-fg-nodes' });
@@ -160,10 +239,10 @@ function renderFlowGraph(graph, opts) {
 			'class': 'nd-fg-node is-left' + (active ? ' is-focused' : '') + (dimmed ? ' is-dim' : ''),
 			'transform': 'translate(' + p.x + ',' + p.y.toFixed(1) + ')'
 		}, [
-			svgEl('rect', { 'width': nodeW, 'height': nodeH, 'rx': '10', 'class': 'nd-fg-box' }),
-			svgEl('rect', { 'x': nodeW - 4, 'y': '10', 'width': '4', 'height': nodeH - 20, 'rx': '2', 'class': 'nd-fg-bar ' + barTone }),
-			svgEl('text', { 'x': '14', 'y': '23', 'class': 'nd-fg-title' }, trunc(n.name || n.ip, 22)),
-			svgEl('text', { 'x': '14', 'y': '41', 'class': 'nd-fg-sub' }, trunc(sub, 30)),
+			svgEl('rect', { 'width': nodeW, 'height': nodeH, 'rx': '9', 'class': 'nd-fg-box' }),
+			svgEl('rect', { 'x': nodeW - 4, 'y': '8', 'width': '4', 'height': nodeH - 16, 'rx': '2', 'class': 'nd-fg-bar ' + barTone }),
+			svgEl('text', { 'x': '13', 'y': '19', 'class': 'nd-fg-title' }, trunc(n.name || n.ip, 24)),
+			svgEl('text', { 'x': '13', 'y': '35', 'class': 'nd-fg-sub' }, trunc(sub, 34)),
 			svgEl('title', {}, (n.name || n.ip) + ' (' + n.count + ' 条连接，点击聚焦/钻取)')
 		]);
 		g.addEventListener('click', function() {
@@ -190,10 +269,10 @@ function renderFlowGraph(graph, opts) {
 			'class': 'nd-fg-node is-right' + (n.fake_ip ? ' is-fakeip' : '') + (active ? ' is-focused' : '') + (dimmed ? ' is-dim' : ''),
 			'transform': 'translate(' + p.x + ',' + p.y.toFixed(1) + ')'
 		}, [
-			svgEl('rect', { 'width': nodeW, 'height': nodeH, 'rx': '10', 'class': 'nd-fg-box' }),
-			svgEl('rect', { 'x': '0', 'y': '10', 'width': '4', 'height': nodeH - 20, 'rx': '2', 'class': 'nd-fg-bar ' + barTone }),
-			svgEl('text', { 'x': '14', 'y': '23', 'class': 'nd-fg-title' }, trunc(n.label || n.ip, 24)),
-			svgEl('text', { 'x': '14', 'y': '41', 'class': 'nd-fg-sub' }, trunc(sub, 30)),
+			svgEl('rect', { 'width': nodeW, 'height': nodeH, 'rx': '9', 'class': 'nd-fg-box' }),
+			svgEl('rect', { 'x': '0', 'y': '8', 'width': '4', 'height': nodeH - 16, 'rx': '2', 'class': 'nd-fg-bar ' + barTone }),
+			svgEl('text', { 'x': '13', 'y': '19', 'class': 'nd-fg-title' }, trunc(n.label || n.ip, 26)),
+			svgEl('text', { 'x': '13', 'y': '35', 'class': 'nd-fg-sub' }, trunc(sub, 34)),
 			svgEl('title', {}, (n.label || n.ip) + (n.fake_ip ? ' [Fake-IP]' : '') + ' · 点击查看明细列表')
 		]);
 		g.addEventListener('click', function() {
@@ -211,13 +290,22 @@ function renderFlowGraph(graph, opts) {
 	}, [edgeGroup, nodeGroup, labelGroup]);
 }
 
-function createConnectionsModal(api) {
+function createConnectionsPanel(api) {
 	api = api || {};
 	var el = core.el;
 	var pollTimer = null;
-	var isOpen = false;
+	var isActive = false;
+	var isDocHidden = false;
 	var inFlight = false;
+	var pendingRefresh = false;
+	var reqSeq = 0;
 	var lastData = null;
+	var deferredData = null;
+	var isGraphHovering = false;
+	var lastContentKey = '';
+	var lastDevOrderKey = '';
+	var devPillRefs = null;
+	var fgWrapEl = null;
 
 	var state = {
 		view: 'graph',       // 'graph' | 'list'
@@ -247,17 +335,18 @@ function createConnectionsModal(api) {
 		'onclick': function() {
 			state.paused = !state.paused;
 			syncPauseBtn();
-			if (!state.paused) refresh();
+			if (fgWrapEl) fgWrapEl.classList.toggle('is-paused', state.paused);
+			if (state.paused) {
+				clearTimeout(pollTimer);
+			} else {
+				refresh(true);
+			}
 		}
 	});
 	var refreshBtn = el('button', {
 		'type': 'button', 'class': 'nd-icon-btn',
-		'onclick': function() { refresh(); }
+		'onclick': function() { refresh(true); }
 	}, [core.icon('refresh', 13), el('span', { 'text': '刷新' })]);
-	var closeBtn = el('button', {
-		'type': 'button', 'class': 'nd-dialog-close', 'aria-label': '关闭实时连接监控',
-		'onclick': function() { core.closeDialog(dialogEl); }
-	}, [core.icon('close', 18)]);
 
 	function syncPauseBtn() {
 		pauseBtn.textContent = '';
@@ -266,7 +355,20 @@ function createConnectionsModal(api) {
 	}
 	syncPauseBtn();
 
-	var kpiStrip = el('div', { 'class': 'nd-conn-kpis' });
+	// Persistent 4-card KPI strip (zero DOM teardown on 3s ticks)
+	var kpiSpecs = ['TCP 连接', 'UDP 连接', '其他 / Fake-IP', '连接池占用'];
+	var kpiRefs = kpiSpecs.map(function(title) {
+		var numEl = el('strong', { 'class': 'nd-conn-kpi-num', 'text': '—' });
+		var subEl = el('span', { 'class': 'nd-mini-sub', 'text': '—' });
+		var cardEl = el('div', { 'class': 'nd-conn-kpi' }, [
+			el('span', { 'class': 'nd-mini-k', 'text': title }),
+			numEl,
+			subEl
+		]);
+		return { card: cardEl, num: numEl, sub: subEl };
+	});
+	var kpiStrip = el('div', { 'class': 'nd-conn-kpis' }, kpiRefs.map(function(r) { return r.card; }));
+
 	var devPillsEl = el('div', { 'class': 'nd-conn-devs' });
 
 	var searchInput = el('input', {
@@ -277,8 +379,33 @@ function createConnectionsModal(api) {
 	});
 	searchInput.addEventListener('input', core.debounce(function() {
 		state.q = searchInput.value.trim();
-		refresh();
+		syncClearBtn();
+		refresh(true);
 	}, 200));
+
+	var clearFilterBtn = el('button', {
+		'type': 'button',
+		'class': 'nd-conn-clear-btn',
+		'text': '清除筛选',
+		'hidden': true,
+		'onclick': function() {
+			state.ip = '';
+			state.proto = '';
+			state.stateFilter = '';
+			state.q = '';
+			state.focusedId = null;
+			searchInput.value = '';
+			protoGroup.sync();
+			stateGroup.sync();
+			syncClearBtn();
+			lastContentKey = '';
+			refresh(true);
+		}
+	});
+
+	function syncClearBtn() {
+		clearFilterBtn.hidden = !(state.ip || state.proto || state.stateFilter || state.q);
+	}
 
 	function makeSegGroup(options, getter, setter, label) {
 		var btns = {};
@@ -291,7 +418,8 @@ function createConnectionsModal(api) {
 					if (getter() === p[0]) return;
 					setter(p[0]);
 					Object.keys(btns).forEach(function(k) { btns[k].classList.toggle('is-active', k === p[0]); });
-					refresh();
+					syncClearBtn();
+					refresh(true);
 				}
 			});
 			btns[p[0]] = b;
@@ -315,28 +443,64 @@ function createConnectionsModal(api) {
 		el('span', { 'class': 'nd-bar-label', 'text': '范围' }), scopeSeg.el
 	]);
 
-	var contentEl = el('div', { 'class': 'nd-conn-content' });
+	// Persistent list table shell (keeps scrollTop/scrollLeft intact across 3s refreshes)
+	var listTbodyEl = el('tbody');
+	var listTableWrapEl = el('div', {
+		'class': 'nd-table-wrap nd-conn-table-wrap',
+		'tabindex': '0',
+		'role': 'region',
+		'aria-label': '实时连接明细表'
+	}, [
+		el('table', { 'class': 'nd-conn-table' }, [
+			el('thead', {}, [
+				el('tr', {}, [
+					el('th', { 'text': '协议 / 状态' }),
+					el('th', { 'text': '终端' }),
+					el('th', { 'text': '目标地址' }),
+					el('th', { 'text': '服务' }),
+					el('th', { 'class': 'is-num', 'text': '实时速率' }),
+					el('th', { 'class': 'is-num', 'text': '累计流量' })
+				])
+			]),
+			listTbodyEl
+		])
+	]);
+
+	var contentEl = el('div', { 'class': 'nd-conn-content' }, [
+		el('div', { 'class': 'nd-graph-empty', 'text': '正在加载实时连接数据…' })
+	]);
+	contentEl.addEventListener('pointerenter', function() {
+		if (state.view === 'graph') isGraphHovering = true;
+	});
+	contentEl.addEventListener('pointerleave', function() {
+		isGraphHovering = false;
+		if (deferredData && isActive && state.view === 'graph') {
+			var next = deferredData;
+			deferredData = null;
+			renderContent(next, true);
+		}
+	});
+
 	var footerMetaEl = el('div', { 'class': 'nd-conn-foot-meta', 'text': '' });
 
-	var dialogEl = el('dialog', {
-		'class': 'nd-modal nd-conn-modal',
-		'aria-labelledby': 'nd-conn-title'
+	var panelEl = el('section', {
+		'class': 'nd-conn-panel',
+		'aria-label': '实时连接监控'
 	}, [
-		el('div', { 'class': 'nd-modal-head' }, [
-			el('div', { 'class': 'nd-modal-title-group' }, [
-				core.icon('link', 17, 'nd-card-ico'),
-				el('h1', { 'id': 'nd-conn-title', 'class': 'nd-modal-title', 'text': '实时连接监控' }),
-				totalBadge
+		kpiStrip,
+		el('div', { 'class': 'nd-card nd-conn-card' }, [
+			el('div', { 'class': 'nd-conn-head' }, [
+				el('div', { 'class': 'nd-modal-title-group' }, [
+					core.icon('link', 16, 'nd-card-ico'),
+					el('h3', { 'class': 'nd-conn-title', 'text': '实时连接监控' }),
+					totalBadge
+				]),
+				el('div', { 'class': 'nd-modal-head-actions' }, [
+					el('div', { 'class': 'nd-seg' }, [viewGraphBtn, viewListBtn]),
+					pauseBtn,
+					refreshBtn
+				])
 			]),
-			el('div', { 'class': 'nd-modal-head-actions' }, [
-				el('div', { 'class': 'nd-seg' }, [viewGraphBtn, viewListBtn]),
-				pauseBtn,
-				refreshBtn,
-				closeBtn
-			])
-		]),
-		el('div', { 'class': 'nd-conn-body' }, [
-			kpiStrip,
 			devPillsEl,
 			el('div', { 'class': 'nd-conn-filters' }, [
 				protoGroup.el,
@@ -344,81 +508,119 @@ function createConnectionsModal(api) {
 				el('div', { 'class': 'nd-search-box' }, [
 					core.icon('search', 14, 'nd-search-ico'),
 					searchInput
-				])
+				]),
+				clearFilterBtn
 			]),
 			graphToolbar,
-			contentEl
-		]),
-		el('div', { 'class': 'nd-modal-foot' }, [
-			el('span', { 'class': 'nd-info-muted', 'text': '每 3 秒自动刷新 · 198.18.0.0/15 自动标注 Fake-IP' }),
-			footerMetaEl
+			contentEl,
+			el('div', { 'class': 'nd-conn-foot' }, [
+				el('span', { 'class': 'nd-info-muted', 'text': '每 3 秒自动刷新 · 198.18.0.0/15 自动标注 Fake-IP · 点击节点聚焦或钻取明细' }),
+				footerMetaEl
+			])
 		])
 	]);
 
-	core.enhanceDialog(dialogEl, function() {
-		isOpen = false;
-		clearTimeout(pollTimer);
-	});
-
 	function setView(next) {
 		state.view = next;
+		isGraphHovering = false;
+		deferredData = null;
+		lastContentKey = '';
 		viewGraphBtn.classList.toggle('is-active', next === 'graph');
 		viewListBtn.classList.toggle('is-active', next === 'list');
 		graphToolbar.hidden = next !== 'graph';
-		if (lastData) renderContent(lastData);
-		refresh();
+		if (lastData) renderContent(lastData, true);
+		refresh(true);
 	}
 
 	function renderSummary(data) {
-		totalBadge.textContent = '共 ' + (data.total || 0).toLocaleString() + ' 条';
+		var total = data.total || 0;
+		totalBadge.textContent = '共 ' + total.toLocaleString() + ' 条';
+		if (typeof api.onTotalChange === 'function')
+			api.onTotalChange(total);
+
 		var pct = (data.total != null && data.max > 0) ? ((data.total / data.max) * 100) : 0;
+		var values = [
+			[String(data.tcp || 0), '已建立 ' + (data.tcp_established || 0) + ' · 等待关闭 ' + (data.tcp_closing || 0)],
+			[String(data.udp || 0), '活跃会话 ' + (data.udp_assured || 0)],
+			[String(data.other || 0), 'Fake-IP 连接 ' + (data.fake_ip_count || 0) + ' 条'],
+			[(pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%', total + ' / ' + (data.max || '—')]
+		];
+		for (var i = 0; i < kpiRefs.length; i++) {
+			kpiRefs[i].num.textContent = values[i][0];
+			kpiRefs[i].sub.textContent = values[i][1];
+		}
 
-		kpiStrip.textContent = '';
-		[
-			['TCP 连接', String(data.tcp || 0), '已建立 ' + (data.tcp_established || 0) + ' · 等待关闭 ' + (data.tcp_closing || 0)],
-			['UDP 连接', String(data.udp || 0), '活跃会话 ' + (data.udp_assured || 0)],
-			['其他 / Fake-IP', String(data.other || 0), 'Fake-IP 连接 ' + (data.fake_ip_count || 0) + ' 条'],
-			['连接池占用', (pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%', (data.total || 0) + ' / ' + (data.max || '—')]
-		].forEach(function(item) {
-			kpiStrip.appendChild(el('div', { 'class': 'nd-conn-kpi' }, [
-				el('span', { 'class': 'nd-mini-k', 'text': item[0] }),
-				el('strong', { 'class': 'nd-conn-kpi-num', 'text': item[1] }),
-				el('span', { 'class': 'nd-mini-sub', 'text': item[2] })
-			]));
-		});
+		var devs = data.devices || [];
+		var orderKey = devs.map(function(d) {
+			return (d.is_router ? '__router__' : (d.mac || d.ip || d.id)) + '|' + (d.name || d.ip || '');
+		}).join('\n');
 
+		if (devPillRefs && orderKey === lastDevOrderKey) {
+			// Patch existing device pills in-place (zero flicker, preserves horizontal scroll)
+			devPillRefs.allBtn.classList.toggle('is-active', !state.ip);
+			devPillRefs.allCount.textContent = String(total);
+			for (var di = 0; di < devs.length; di++) {
+				var item = devs[di];
+				var ref = devPillRefs.items[di];
+				var active = state.ip === ref.key || (item.ip && state.ip === item.ip);
+				ref.btn.classList.toggle('is-active', !!active);
+				ref.countEl.textContent = item.count + ' 条';
+			}
+			return;
+		}
+
+		var prevScroll = devPillsEl.scrollLeft || 0;
+		lastDevOrderKey = orderKey;
 		devPillsEl.textContent = '';
-		devPillsEl.appendChild(el('button', {
+
+		var allCountEl = el('strong', { 'text': String(total) });
+		var allBtn = el('button', {
 			'type': 'button',
 			'class': 'nd-dev-pill' + (!state.ip ? ' is-active' : ''),
-			'onclick': function() { state.ip = ''; state.focusedId = null; refresh(); }
-		}, [
-			el('span', { 'text': '全部设备' }),
-			el('strong', { 'text': String(data.total || 0) })
-		]));
+			'onclick': function() {
+				state.ip = '';
+				state.focusedId = null;
+				syncClearBtn();
+				refresh(true);
+			}
+		}, [el('span', { 'text': '全部设备' }), allCountEl]);
+		devPillsEl.appendChild(allBtn);
 
-		(data.devices || []).forEach(function(d) {
+		var itemRefs = [];
+		devs.forEach(function(d) {
 			var key = d.is_router ? '__router__' : (d.mac || d.ip || d.id);
 			var active = state.ip === key || (d.ip && state.ip === d.ip);
-			devPillsEl.appendChild(el('button', {
+			var countEl = el('strong', { 'text': d.count + ' 条' });
+			var btn = el('button', {
 				'type': 'button',
 				'class': 'nd-dev-pill' + (active ? ' is-active' : ''),
 				'onclick': function() {
-					state.ip = active ? '' : key;
+					var curActive = state.ip === key || (d.ip && state.ip === d.ip);
+					state.ip = curActive ? '' : key;
 					state.focusedId = null;
-					refresh();
+					syncClearBtn();
+					refresh(true);
 				}
-			}, [
-				el('span', { 'text': d.name || d.ip }),
-				el('strong', { 'text': d.count + ' 条' })
-			]));
+			}, [el('span', { 'text': d.name || d.ip }), countEl]);
+			devPillsEl.appendChild(btn);
+			itemRefs.push({ key: key, btn: btn, countEl: countEl });
 		});
+
+		devPillRefs = { allBtn: allBtn, allCount: allCountEl, items: itemRefs };
+		devPillsEl.scrollLeft = prevScroll;
 	}
 
-	function renderListTable(items) {
-		var tbody = el('tbody');
+	function updateListTable(items) {
+		var prevTop = listTableWrapEl.scrollTop || 0;
+		var prevLeft = listTableWrapEl.scrollLeft || 0;
+		if (listTableWrapEl.parentNode !== contentEl) {
+			contentEl.textContent = '';
+			fgWrapEl = null;
+			contentEl.appendChild(listTableWrapEl);
+		}
+		listTbodyEl.textContent = '';
 		if (!items || !items.length) {
-			tbody.appendChild(el('tr', { 'class': 'nd-empty-row' }, [
+			listTbodyEl.appendChild(el('tr', { 'class': 'nd-empty-row' }, [
 				el('td', { 'colspan': '6', 'text': '没有匹配的实时连接记录' })
 			]));
 		} else {
@@ -428,7 +630,7 @@ function createConnectionsModal(api) {
 					it.fake_ip ? el('span', { 'class': 'nd-fakeip-tag', 'text': 'Fake-IP' }) : null,
 					it.offload ? el('span', { 'class': 'nd-hw-tag', 'text': 'HW' }) : null
 				]);
-				tbody.appendChild(el('tr', {}, [
+				listTbodyEl.appendChild(el('tr', {}, [
 					el('td', {}, [
 						el('span', { 'class': 'nd-proto-mini is-' + it.proto, 'text': String(it.proto || '').toUpperCase() }),
 						el('span', { 'class': 'nd-state-mini is-' + it.state_group, 'text': it.state })
@@ -444,43 +646,40 @@ function createConnectionsModal(api) {
 				]));
 			});
 		}
-		return el('div', { 'class': 'nd-table-wrap nd-conn-table-wrap', 'tabindex': '0', 'role': 'region', 'aria-label': '实时连接明细表' }, [
-			el('table', { 'class': 'nd-conn-table' }, [
-				el('thead', {}, [
-					el('tr', {}, [
-						el('th', { 'text': '协议 / 状态' }),
-						el('th', { 'text': '终端' }),
-						el('th', { 'text': '目标地址' }),
-						el('th', { 'text': '服务' }),
-						el('th', { 'class': 'is-num', 'text': '实时速率' }),
-						el('th', { 'class': 'is-num', 'text': '累计流量' })
-					])
-				]),
-				tbody
-			])
-		]);
+		listTableWrapEl.scrollTop = prevTop;
+		listTableWrapEl.scrollLeft = prevLeft;
 	}
 
-	function renderContent(data) {
-		contentEl.textContent = '';
+	function renderContent(data, force) {
 		if (state.view === 'graph') {
+			if (isGraphHovering && !force) {
+				deferredData = data;
+				return;
+			}
 			var graph = data.graph || {};
+			var nextKey = 'g|' + (state.focusedId || '') + '|' + JSON.stringify(graph);
+			if (!force && nextKey === lastContentKey)
+				return;
+			lastContentKey = nextKey;
+
 			var svg = renderFlowGraph(graph, {
 				focusedId: state.focusedId,
 				onClickLeft: function(node) {
 					if (state.focusedId === node.id) {
 						state.ip = node.is_router ? '__router__' : (node.mac || node.ip || node.id);
 						state.focusedId = null;
-						refresh();
+						syncClearBtn();
+						refresh(true);
 					} else {
 						state.focusedId = node.id;
-						renderContent(lastData);
+						renderContent(lastData, true);
 					}
 				},
 				onClickRight: function(node) {
 					state.q = node.filter_q || node.ip || '';
 					searchInput.value = state.q;
 					state.focusedId = null;
+					syncClearBtn();
 					setView('list');
 				},
 				onDrillEdge: function(srcNode, dstNode) {
@@ -488,6 +687,7 @@ function createConnectionsModal(api) {
 					state.q = dstNode.filter_q || dstNode.ip || '';
 					searchInput.value = state.q;
 					state.focusedId = null;
+					syncClearBtn();
 					setView('list');
 				}
 			});
@@ -499,25 +699,39 @@ function createConnectionsModal(api) {
 				el('span', { 'class': 'is-connecting', 'text': '┄ 连接中' }),
 				el('span', { 'class': 'is-fakeip', 'text': '■ Fake-IP' })
 			]);
-			contentEl.appendChild(el('div', { 'class': 'nd-fg-wrap' }, [svg, legend]));
+			fgWrapEl = el('div', { 'class': 'nd-fg-wrap' + (state.paused ? ' is-paused' : '') }, [svg, legend]);
+			contentEl.textContent = '';
+			contentEl.appendChild(fgWrapEl);
 			footerMetaEl.textContent = '展示 ' + (graph.left ? graph.left.length : 0) + ' 台设备 → ' +
 				(graph.right ? graph.right.length : 0) + ' 个目标（' + (graph.links ? graph.links.length : 0) + ' 条边）' +
 				(meta.hidden_targets ? (' · 折叠其余 ' + meta.hidden_targets + ' 个目标') : '');
 		} else {
-			contentEl.appendChild(renderListTable(data.items || []));
-			footerMetaEl.textContent = '已匹配 ' + (data.matched || 0) + ' 条连接（展示前 ' + ((data.items && data.items.length) || 0) + ' 条）';
+			var items = data.items || [];
+			var listKey = 'l|' + (data.matched || 0) + '|' + JSON.stringify(items);
+			if (!force && listKey === lastContentKey && listTableWrapEl.parentNode === contentEl)
+				return;
+			lastContentKey = listKey;
+			updateListTable(items);
+			footerMetaEl.textContent = '已匹配 ' + (data.matched || 0) + ' 条连接（展示前 ' + items.length + ' 条）';
 		}
 	}
 
 	function scheduleNext() {
 		clearTimeout(pollTimer);
-		if (!isOpen || state.paused) return;
-		pollTimer = setTimeout(refresh, 3000);
+		if (!isActive || state.paused || isDocHidden) return;
+		pollTimer = setTimeout(function() { refresh(false); }, 3000);
 	}
 
-	function refresh() {
-		if (!isOpen || inFlight || typeof api.connections !== 'function') return;
+	function refresh(forceUser) {
+		if (!isActive || typeof api.connections !== 'function') return;
+		if (inFlight) {
+			if (forceUser) pendingRefresh = true;
+			return;
+		}
+		clearTimeout(pollTimer);
 		inFlight = true;
+		pendingRefresh = false;
+		var mySeq = ++reqSeq;
 		refreshBtn.classList.add('is-spinning');
 		api.connections({
 			ip: state.ip,
@@ -532,46 +746,105 @@ function createConnectionsModal(api) {
 		}).then(function(data) {
 			inFlight = false;
 			refreshBtn.classList.remove('is-spinning');
-			if (!isOpen) return;
+			if (!isActive || mySeq !== reqSeq) {
+				if (isActive && pendingRefresh) refresh(true);
+				return;
+			}
 			lastData = data || {};
 			renderSummary(lastData);
-			renderContent(lastData);
-			scheduleNext();
+			renderContent(lastData, !!forceUser);
+			if (pendingRefresh) {
+				refresh(true);
+			} else {
+				scheduleNext();
+			}
 		}, function() {
 			inFlight = false;
 			refreshBtn.classList.remove('is-spinning');
-			if (isOpen) scheduleNext();
+			if (isActive) {
+				if (pendingRefresh) refresh(true);
+				else scheduleNext();
+			}
 		});
 	}
 
-	function open(opts) {
-		opts = opts || {};
-		state.ip = opts.ip || '';
-		state.q = opts.q || '';
-		state.view = opts.view || 'graph';
-		state.focusedId = null;
+	function activate(opts) {
+		var hasOpts = !!(opts && typeof opts === 'object' &&
+			('ip' in opts || 'q' in opts || 'view' in opts || opts.reset));
+		var filtersChanged = false;
+		if (hasOpts) {
+			var nextIp = opts.ip || '';
+			var nextQ = opts.q || '';
+			var nextView = opts.view || 'graph';
+			if (nextIp !== state.ip || nextQ !== state.q || nextView !== state.view || opts.reset)
+				filtersChanged = true;
+			state.ip = nextIp;
+			state.q = nextQ;
+			state.view = nextView;
+			if (opts.reset) {
+				state.proto = '';
+				state.stateFilter = '';
+				protoGroup.sync();
+				stateGroup.sync();
+			}
+			state.focusedId = null;
+			searchInput.value = state.q;
+		}
 		state.paused = false;
-		searchInput.value = state.q;
+		isGraphHovering = false;
+		deferredData = null;
 		syncPauseBtn();
+		syncClearBtn();
 		viewGraphBtn.classList.toggle('is-active', state.view === 'graph');
 		viewListBtn.classList.toggle('is-active', state.view === 'list');
 		graphToolbar.hidden = state.view !== 'graph';
-		isOpen = true;
-		core.openDialog(dialogEl);
-		refresh();
+		if (fgWrapEl) fgWrapEl.classList.remove('is-paused');
+
+		isActive = true;
+		reqSeq++;
+		if (filtersChanged) {
+			lastContentKey = '';
+		} else if (lastData) {
+			renderSummary(lastData);
+			renderContent(lastData, false);
+		}
+		refresh(true);
+	}
+
+	function deactivate() {
+		isActive = false;
+		pendingRefresh = false;
+		isGraphHovering = false;
+		deferredData = null;
+		reqSeq++;
+		clearTimeout(pollTimer);
+		refreshBtn.classList.remove('is-spinning');
+	}
+
+	function setHidden(hidden) {
+		isDocHidden = !!hidden;
+		if (!isActive) return;
+		if (isDocHidden) {
+			clearTimeout(pollTimer);
+		} else if (!state.paused) {
+			refresh(false);
+		}
 	}
 
 	function destroy() {
-		isOpen = false;
-		clearTimeout(pollTimer);
-		core.closeDialog(dialogEl);
-		if (dialogEl.parentNode) dialogEl.remove();
+		deactivate();
+		if (panelEl.parentNode) panelEl.remove();
 	}
 
 	return {
-		el: dialogEl,
-		open: open,
-		close: function() { core.closeDialog(dialogEl); },
+		el: panelEl,
+		activate: activate,
+		deactivate: deactivate,
+		open: activate,
+		close: deactivate,
+		isActive: function() { return isActive; },
+		setHidden: setHidden,
+		refresh: function() { refresh(true); },
 		destroy: destroy
 	};
 }
@@ -580,5 +853,6 @@ return baseclass.extend({
 	calcEdgeWidth: calcEdgeWidth,
 	edgeToneClass: edgeToneClass,
 	renderFlowGraph: renderFlowGraph,
-	createConnectionsModal: createConnectionsModal
+	createConnectionsPanel: createConnectionsPanel,
+	createConnectionsModal: createConnectionsPanel
 });

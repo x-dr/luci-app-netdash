@@ -3,7 +3,7 @@
 import { connect } from 'ubus';
 import { build_snapshot } from '../../netdash/snapshot.uc';
 import { trigger_public_ip_refresh } from '../../netdash/public_ip.uc';
-import { query_connections } from '../../netdash/connections.uc';
+import { query_connections, invalidate_connections_cache } from '../../netdash/connections.uc';
 import { save_device } from '../../netdash/device_ops.uc';
 import { get_static_ip, save_static_ip } from '../../netdash/static_ip.uc';
 import { save_settings, export_config, import_config } from '../../netdash/settings.uc';
@@ -84,7 +84,9 @@ const methods = {
 	device_save: {
 		args: { mac: '', name: '', icon: '', access: '' },
 		call: function(request) {
-			return save_device(request?.args ?? {});
+			let res = save_device(request?.args ?? {});
+			invalidate_connections_cache();
+			return res;
 		}
 	},
 
@@ -98,7 +100,9 @@ const methods = {
 	static_ip_save: {
 		args: { mac: '', action: '', ip: '', name: '' },
 		call: function(request) {
-			return save_static_ip(request?.args ?? {}, ubus_call, RPCD_OPTS);
+			let res = save_static_ip(request?.args ?? {}, ubus_call, RPCD_OPTS);
+			invalidate_connections_cache();
+			return res;
 		}
 	},
 
@@ -125,7 +129,9 @@ const methods = {
 	config_import: {
 		args: { payload: '' },
 		call: function(request) {
-			return import_config(request?.args ?? {});
+			let res = import_config(request?.args ?? {});
+			invalidate_connections_cache();
+			return res;
 		}
 	}
 };

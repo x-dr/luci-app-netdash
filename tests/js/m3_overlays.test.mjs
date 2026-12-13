@@ -311,25 +311,44 @@ test('M3 overlays: client drawer, static IP CRUD, connections flow graph + Fake-
 	assert.equal(calls.staticIpSave.length, 2);
 	assert.deepEqual(calls.staticIpSave[1], { mac: 'aa:bb:cc:dd:ee:01', action: 'delete' });
 
-	// 4. Jump from drawer to Realtime Connections modal filtered by this device
+	// 4. Jump from drawer to Realtime Connections inline tab filtered by this device
+	const overviewTab = root.findOne(e => e.getAttribute('id') === 'nd-tab-overview');
+	const connTab = root.findOne(e => e.getAttribute('id') === 'nd-tab-connections');
+	const overviewPanel = root.findOne(e => e.getAttribute('id') === 'nd-panel-overview');
+	const connPanelWrap = root.findOne(e => e.getAttribute('id') === 'nd-panel-connections');
+	assert.equal(overviewTab.getAttribute('aria-selected'), 'true');
+	assert.equal(connTab.getAttribute('aria-selected'), 'false');
+	assert.equal(overviewPanel.hidden, false);
+	assert.equal(connPanelWrap.hidden, true);
+	assert.match(connTab.textContent, /42/, 'connections tab badge shows total connection count');
+
 	const jumpBtn = drawer.findOne(e => e.classList.contains('nd-drawer-foot')).findOne(e => e.tagName === 'BUTTON');
 	jumpBtn.click();
 	await new Promise(r => setTimeout(r, 15));
 
-	const connModal = root.findOne(e => e.classList.contains('nd-conn-modal'));
+	const connPanel = root.findOne(e => e.classList.contains('nd-conn-panel'));
 	assert.equal(drawer.open, false, 'drawer closed after jump');
-	assert.equal(connModal.open, true, 'connections modal opened');
-	assert.equal(connModal.getAttribute('closedby'), 'any');
+	assert.equal(overviewTab.getAttribute('aria-selected'), 'false', 'overview tab deselected');
+	assert.equal(connTab.getAttribute('aria-selected'), 'true', 'connections tab selected');
+	assert.equal(overviewPanel.hidden, true, 'overview panel hidden');
+	assert.equal(connPanelWrap.hidden, false, 'connections tab panel visible');
 	assert.equal(calls.connections[0].ip, '192.168.1.101', 'connections pre-filtered by client IP');
-	assert.ok(connModal.findOne(e => e.classList.contains('nd-fg-svg')), 'SVG flow graph rendered');
-	assert.ok(connModal.findOne(e => e.classList.contains('nd-fg-flow')), 'animated flow stroke rendered for active rate');
+	assert.ok(connPanel.findOne(e => e.classList.contains('nd-fg-svg')), 'SVG flow graph rendered');
+	assert.ok(connPanel.findOne(e => e.classList.contains('nd-fg-flow')), 'animated flow stroke rendered for active rate');
+
+	// Pause button toggles is-paused on flow graph wrap (WCAG 2.2.2)
+	const pauseBtn = connPanel.findOne(e => e.classList.contains('nd-modal-head-actions')).findAll(e => e.classList.contains('nd-icon-btn'))[0];
+	pauseBtn.click();
+	assert.equal(connPanel.findOne(e => e.classList.contains('nd-fg-wrap')).classList.contains('is-paused'), true, 'pause button pauses flow animation');
+	pauseBtn.click();
+	await new Promise(r => setTimeout(r, 10));
 
 	// 5. Click left node to focus, then click right Fake-IP node to drill down into list view
-	const leftNode = connModal.findOne(e => e.classList.contains('nd-fg-node') && e.classList.contains('is-left'));
+	const leftNode = connPanel.findOne(e => e.classList.contains('nd-fg-node') && e.classList.contains('is-left'));
 	leftNode.click();
-	assert.ok(connModal.findOne(e => e.classList.contains('is-focused')), 'left node focused on first click');
+	assert.ok(connPanel.findOne(e => e.classList.contains('is-focused')), 'left node focused on first click');
 
-	const fakeRightNode = connModal.findOne(e => e.classList.contains('nd-fg-node') && e.classList.contains('is-fakeip'));
+	const fakeRightNode = connPanel.findOne(e => e.classList.contains('nd-fg-node') && e.classList.contains('is-fakeip'));
 	assert.ok(fakeRightNode, 'Fake-IP right node present in flow graph');
 	fakeRightNode.click();
 	await new Promise(r => setTimeout(r, 15));
@@ -337,11 +356,28 @@ test('M3 overlays: client drawer, static IP CRUD, connections flow graph + Fake-
 	const lastConnReq = calls.connections[calls.connections.length - 1];
 	assert.equal(lastConnReq.view, 'list', 'drilled down to list view');
 	assert.equal(lastConnReq.q, '198.18.0.12', 'search query pre-filled with Fake-IP');
-	assert.ok(connModal.findOne(e => e.classList.contains('nd-fakeip-tag')), 'Fake-IP badge rendered in list');
-	assert.ok(connModal.findOne(e => e.classList.contains('nd-hw-tag')), 'HW offload badge rendered in list');
+	assert.ok(connPanel.findOne(e => e.classList.contains('nd-fakeip-tag')), 'Fake-IP badge rendered in list');
+	assert.ok(connPanel.findOne(e => e.classList.contains('nd-hw-tag')), 'HW offload badge rendered in list');
 
-	connModal.close();
-	assert.equal(connModal.open, false);
+	// Clear filter button resets ip and search query
+	const clearBtn = connPanel.findOne(e => e.classList.contains('nd-conn-clear-btn'));
+	assert.equal(clearBtn.hidden, false, 'clear filter button visible when filtered');
+	clearBtn.click();
+	await new Promise(r => setTimeout(r, 15));
+	assert.equal(calls.connections[calls.connections.length - 1].ip, '', 'ip filter cleared');
+	assert.equal(calls.connections[calls.connections.length - 1].q, '', 'search filter cleared');
+	assert.equal(clearBtn.hidden, true, 'clear filter button hidden after reset');
+
+	// Switch back to Overview tab & test keyboard roving tabindex on tablist
+	overviewTab.click();
+	assert.equal(overviewTab.getAttribute('aria-selected'), 'true', 'switched back to overview tab');
+	assert.equal(overviewPanel.hidden, false, 'overview panel restored');
+	assert.equal(connPanelWrap.hidden, true, 'connections panel hidden again');
+
+	const tabList = root.findOne(e => e.getAttribute('role') === 'tablist');
+	tabList.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: overviewTab });
+	assert.equal(connTab.getAttribute('tabindex'), '0', 'ArrowRight moves roving tabindex to connections tab');
+	assert.equal(overviewTab.getAttribute('tabindex'), '-1', 'ArrowRight sets overview tabindex to -1');
 
 	// 6. Open Settings modal, save settings, and trigger JSON backup export
 	const settingsBtn = root.findOne(e => e.classList.contains('nd-header-actions')).findAll(e => e.tagName === 'BUTTON')[0];
@@ -374,5 +410,76 @@ test('M3 overlays: client drawer, static IP CRUD, connections flow graph + Fake-
 	assert.equal(calls.configExport, 1, 'configExport invoked');
 	} finally {
 		inst.destroy();
+	}
+});
+
+test('connections flow graph caps animated overlays, prevents pill clipping, and defers redraw while hovering', async () => {
+	installFakeDom();
+	const connMod = loadLuciModule('netdash.connections');
+
+	// Build 10 active high-rate links to verify top-6 animated cap and non-clipping pill bounds
+	const left = Array.from({ length: 10 }, (_, i) => ({
+		id: 'dev' + i, name: 'Dev ' + i, ip: '192.168.1.' + (10 + i), count: 10 - i, rx_bps: 50000 - i * 1000, tx_bps: 1000, bps: 51000 - i * 1000
+	}));
+	const right = Array.from({ length: 10 }, (_, i) => ({
+		id: '1.1.1.' + (i + 1), label: '1.1.1.' + (i + 1), ip: '1.1.1.' + (i + 1), scope: 'wan', fake_ip: false,
+		count: 10 - i, devices: 1, rx_bps: 50000 - i * 1000, tx_bps: 1000, bps: 51000 - i * 1000, services: [{ label: 'HTTPS', count: 5 }]
+	}));
+	const links = Array.from({ length: 10 }, (_, i) => ({
+		id: 'e' + i, source: 'dev' + i, target: '1.1.1.' + (i + 1), count: 10 - i,
+		bytes: 100000, rx_bps: 50000 - i * 1000, tx_bps: 1000, bps: 51000 - i * 1000, direction: 'down', state: 'established'
+	}));
+
+	const svg = connMod.renderFlowGraph({ left, right, links, meta: { weight: 'rate' } });
+	const flows = svg.findAll(e => e.classList.contains('nd-fg-flow'));
+	assert.equal(flows.length, 6, 'animated flow overlays capped at 6');
+
+	const pillRects = svg.findAll(e => e.classList.contains('nd-fg-pill')).map(g => g.findOne(c => c.tagName === 'RECT'));
+	assert.ok(pillRects.length >= 1 && pillRects.length <= 6, 'pills rendered within cap');
+	for (const r of pillRects) {
+		const y = Number(r.getAttribute('y'));
+		assert.ok(y >= 10, 'pill rect y (' + y + ') must never clip at top of SVG');
+	}
+
+	// Hover-safe refresh: while pointer is over graph content, non-forced refresh defers SVG swap until pointerleave
+	let pass = 0;
+	const panel = connMod.createConnectionsPanel({
+		connections: async () => {
+			pass++;
+			return {
+				total: pass * 10, max: 65536, tcp: pass * 10, tcp_established: pass * 10, tcp_closing: 0,
+				udp: 0, udp_assured: 0, other: 0, matched: 1, fake_ip_count: 0, rate_ready: true,
+				devices: [{ id: 'dev0', name: 'Dev 0', ip: '192.168.1.10', count: pass * 10, is_router: false }],
+				graph: {
+					left: [{ id: 'dev0', name: 'Dev ' + pass, ip: '192.168.1.10', count: pass * 10, rx_bps: 5000, tx_bps: 0, bps: 5000 }],
+					right: [right[0]],
+					links: [{ ...links[0], count: pass * 10 }],
+					meta: { weight: 'rate', scope: 'external', hidden_targets: 0 }
+				},
+				items: []
+			};
+		}
+	});
+	try {
+		panel.activate({});
+		await new Promise(r => setTimeout(r, 15));
+		const contentEl = panel.el.findOne(e => e.classList.contains('nd-conn-content'));
+		const firstSvg = contentEl.findOne(e => e.classList.contains('nd-fg-svg'));
+		assert.match(firstSvg.textContent, /Dev 1/);
+
+		// Simulate pointer entering graph, then manual/background update
+		contentEl.dispatchEvent({ type: 'pointerenter' });
+		panel.setHidden(true);
+		panel.setHidden(false); // triggers non-forced refresh(false)
+		await new Promise(r => setTimeout(r, 15));
+		// Still showing Dev 1 while hovered (KPI updated to 20, SVG untouched)
+		assert.match(panel.el.findOne(e => e.classList.contains('nd-modal-badge')).textContent, /20/);
+		assert.match(contentEl.findOne(e => e.classList.contains('nd-fg-svg')).textContent, /Dev 1/);
+
+		// Leaving graph flushes deferred SVG immediately
+		contentEl.dispatchEvent({ type: 'pointerleave' });
+		assert.match(contentEl.findOne(e => e.classList.contains('nd-fg-svg')).textContent, /Dev 2/);
+	} finally {
+		panel.destroy();
 	}
 });
