@@ -33,7 +33,8 @@ import {
 	is_public_ip_running
 } from './public_ip.uc';
 
-const VERSION = '0.1.0';
+const VERSION = '1.0.0';
+const MAX_SNAPSHOT_CT_LINES = 12000;
 const HISTORY_PATH = '/tmp/netdash-history.json';
 const DAILY_RAM_PATH = '/tmp/netdash-daily.json';
 const DAILY_FLASH_PATH = '/etc/netdash/daily-stats.json';
@@ -159,24 +160,41 @@ function parse_neighbors(raw_neigh, lan_dev, host_hints) {
 	return neigh_clients;
 }
 
+function extract_kv_token(line, prefix, start_pos) {
+	let p = index(line, prefix, start_pos);
+	if (p < 0)
+		return null;
+	let vstart = p + length(prefix);
+	let sp = index(line, ' ', vstart);
+	let tab = index(line, '\t', vstart);
+	let nl = index(line, '\n', vstart);
+	let vend = length(line);
+	if (sp >= 0 && sp < vend) vend = sp;
+	if (tab >= 0 && tab < vend) vend = tab;
+	if (nl >= 0 && nl < vend) vend = nl;
+	return { val: substr(line, vstart, vend - vstart), next: vend };
+}
+
 function scan_conntrack_counts() {
 	let conn_by_ip = {};
 	let has_hw_offload_flows = false;
 	let ct_file = fs.open('/proc/net/nf_conntrack', 'r');
 	if (ct_file) {
 		let line;
+		let scanned = 0;
 		while ((line = ct_file.read('line')) != null && length(line)) {
 			if (!has_hw_offload_flows && index(line, '[HW_OFFLOAD]') >= 0)
 				has_hw_offload_flows = true;
-			let m = match(line, /\bsrc=([0-9a-fA-F:.]+)\s+dst=([0-9a-fA-F:.]+)/);
-			if (!m)
-				continue;
-			let k1 = m[1];
-			let k2 = m[2];
-			if (length(k1))
-				conn_by_ip[k1] = (conn_by_ip[k1] ?? 0) + 1;
-			if (length(k2) && k2 != k1)
-				conn_by_ip[k2] = (conn_by_ip[k2] ?? 0) + 1;
+			let t1 = extract_kv_token(line, 'src=', 0);
+			if (t1 && length(t1.val)) {
+				conn_by_ip[t1.val] = (conn_by_ip[t1.val] ?? 0) + 1;
+				let t2 = extract_kv_token(line, 'dst=', t1.next);
+				if (t2 && length(t2.val) && t2.val != t1.val)
+					conn_by_ip[t2.val] = (conn_by_ip[t2.val] ?? 0) + 1;
+			}
+			scanned++;
+			if (scanned >= MAX_SNAPSHOT_CT_LINES)
+				break;
 		}
 		ct_file.close();
 	}
@@ -404,7 +422,7 @@ function build_snapshot(req, call_fn, opts) {
 			state: client.state,
 			online: true,
 			last_seen: now,
-			access: format_custom_access(cust?.access) ?? (w ? ('Wi-Fi · ' + w.band) : '有线／待识别'),
+			access: format_custom_access(cust?.access) ?? (w ? ('Wi-Fi · ' + w.band) : (length(radios) ? '有线／待识别' : '有线')),
 			signal: w?.signal ?? null,
 			wireless: w,
 			dhcp_expires: lease?.expires ?? null,

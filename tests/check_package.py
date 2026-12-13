@@ -97,6 +97,24 @@ def check_makefile() -> None:
     if not pkg_block or not re.search(r"^\s*PKGARCH:=all\s*$", pkg_block.group(1), re.MULTILINE):
         fail("Makefile must set PKGARCH:=all inside define Package/luci-app-netdash")
 
+    ver_mk = re.search(r"^PKG_VERSION:=([^\s]+)$", mk, re.MULTILINE)
+    snap_src = (ROOT / "root/usr/share/netdash/snapshot.uc").read_text(encoding="utf-8")
+    ver_uc = re.search(r"^const VERSION = '([^']+)';$", snap_src, re.MULTILINE)
+    if not ver_mk or not ver_uc or ver_mk.group(1) != ver_uc.group(1):
+        fail(
+            f"version mismatch between Makefile ({ver_mk.group(1) if ver_mk else None}) "
+            f"and snapshot.uc ({ver_uc.group(1) if ver_uc else None})"
+        )
+
+    for tmp_file in [
+        "/tmp/netdash-history.json",
+        "/tmp/netdash-daily.json",
+        "/tmp/netdash-public-ip.json",
+        "/tmp/netdash-conn-rate.tsv",
+    ]:
+        if tmp_file not in mk:
+            fail(f"Makefile prerm must clean up runtime file {tmp_file}")
+
 
 def check_menu_and_acl() -> None:
     menu_path = ROOT / "root/usr/share/luci/menu.d/zzz-luci-app-netdash.json"

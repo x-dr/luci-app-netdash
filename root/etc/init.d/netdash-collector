@@ -22,7 +22,7 @@ start_service() {
 }
 
 stop_service() {
-	rm -f /tmp/netdash-history.json.new /tmp/netdash-daily.json.new
+	rm -f /tmp/netdash-history.json.new /tmp/netdash-daily.json.new /tmp/netdash-conn-rate.tsv.new
 }
 
 service_triggers() {

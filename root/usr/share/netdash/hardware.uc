@@ -155,12 +155,12 @@ function pick_cpu_temperature(thermal_zones, hwmon_sensors) {
 			continue;
 		let zt = lc(trim('' + (z?.type ?? '')));
 		if (index(zt, 'cpu') >= 0 || index(zt, 'soc') >= 0 || index(zt, 'nss') >= 0 ||
-			index(zt, 'tsens') >= 0 || zt == 'x86_pkg_temp' ||
+			index(zt, 'tsens') >= 0 || index(zt, 'cluster') >= 0 || zt == 'x86_pkg_temp' ||
 			index(zt, 'coretemp') >= 0 || index(zt, 'k10temp') >= 0 || index(zt, 'zenpower') >= 0) {
 			push(primary, c);
 		} else if (zt == 'acpitz') {
 			push(acpi, c);
-		} else if (!match(zt, /wifi|wlan|ath\d|mt7[69]|iwl/)) {
+		} else if (!match(zt, /wcss|wifi|wlan|ath\d|mt7[69]|iwl/)) {
 			push(other, c);
 		}
 	}
@@ -197,7 +197,7 @@ function pick_cpu_temperature(thermal_zones, hwmon_sensors) {
 	return null;
 }
 
-function pick_wifi_temperatures(ieee80211_temps, hwmon_sensors, iwpriv_temps) {
+function pick_wifi_temperatures(ieee80211_temps, hwmon_sensors, iwpriv_temps, thermal_zones) {
 	let details = [];
 	for (let item in (ieee80211_temps ?? [])) {
 		let c = normalize_temp_c(item?.temp);
@@ -212,6 +212,16 @@ function pick_wifi_temperatures(ieee80211_temps, hwmon_sensors, iwpriv_temps) {
 			let c = normalize_temp_c(h?.temp);
 			if (c != null)
 				push(details, { name: hname, label: h.label ?? hname, temp: c });
+		}
+	}
+	if (!length(details)) {
+		for (let z in (thermal_zones ?? [])) {
+			let zt = lc(trim('' + (z?.type ?? '')));
+			if (!match(zt, /wcss|wifi|wlan|ath\d|ath11k|mt7[69]/))
+				continue;
+			let c = normalize_temp_c(z?.temp);
+			if (c != null)
+				push(details, { name: zt, label: z.type ?? zt, temp: c });
 		}
 	}
 	if (!length(details)) {
@@ -288,7 +298,7 @@ function collect_temperatures(radios) {
 	}
 
 	let cpu = pick_cpu_temperature(zones, hwmons);
-	let wt = pick_wifi_temperatures(ieee, hwmons, iwpriv_list);
+	let wt = pick_wifi_temperatures(ieee, hwmons, iwpriv_list, zones);
 	return {
 		cpu,
 		wifi: wt.wifi,
@@ -397,8 +407,10 @@ function collect_features(cfg, has_hw_offload_flows) {
 	}
 
 	let ecm_loaded = fs.access('/sys/module/ecm');
-	let qca_nss_drv = fs.access('/sys/module/qca_nss_drv');
-	let nss_debug_present = fs.access('/sys/kernel/debug/ecm') || fs.access('/sys/kernel/debug/qca-nss-drv');
+	let qca_nss_drv = fs.access('/sys/module/qca_nss_drv') || fs.access('/sys/module/qca_nss_dp') ||
+		fs.access('/sys/module/qca_nss_ppe') || fs.access('/proc/sys/dev/nss');
+	let nss_debug_present = fs.access('/sys/kernel/debug/ecm') || fs.access('/sys/kernel/debug/qca-nss-drv') ||
+		fs.access('/sys/kernel/debug/qca-nss-dp');
 	let ecm_fe_sel = read_num('/sys/module/ecm/parameters/front_end_selection');
 	let hnat_hook = read_str('/sys/kernel/debug/hnat/hook_toggle') ?? '';
 	let sfe_mod = fs.access('/sys/module/shortcut_fe') || fs.access('/sys/module/fast_classifier');
@@ -482,7 +494,7 @@ function is_physical_wired_dev(name, switch_cpu_devs) {
 		return false;
 	if (index(name, '.') >= 0 || index(name, ':') >= 0 || !match(name, /^[A-Za-z0-9_-]{1,32}$/))
 		return false;
-	if (match(lc(name), /^(lo|br-|veth|docker|tun|tap|wg|tailscale|utun|sit|gre|ip6tnl|pppoe|ifb|dummy|mihomo|clash|sing)/))
+	if (match(lc(name), /^(lo|br-|veth|docker|tun|tap|wg|tailscale|utun|sit|gre|ip6tnl|ip6gre|erspan|gretap|teql|pppoe|ifb|dummy|mihomo|clash|nikki|sing|dae|xray|v2ray|zt|cni|flannel|podman|virbr)/))
 		return false;
 	if (match(lc(name), /^(wlan|phy[0-9]|ra[0-9]|rai[0-9]|rax[0-9]|apcli|wds|wl[0-9]|ath[0-9]|wifi|mesh|mld-)/))
 		return false;

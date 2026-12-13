@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-netdash
-PKG_VERSION:=0.1.0
+PKG_VERSION:=1.0.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_LICENSE_FILES:=LICENSE
@@ -64,7 +64,8 @@ define Package/luci-app-netdash/prerm
 rm -rf /tmp/netdash-history.json /tmp/netdash-history.json.new \
        /tmp/netdash-daily.json /tmp/netdash-daily.json.new \
        /tmp/netdash-public-ip.json /tmp/netdash-public-ip.json.new \
-       /tmp/netdash-public-ip.lock
+       /tmp/netdash-public-ip.lock \
+       /tmp/netdash-conn-rate.tsv /tmp/netdash-conn-rate.tsv.new
 exit 0
 endef
 

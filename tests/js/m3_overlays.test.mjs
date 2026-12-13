@@ -167,7 +167,7 @@ test('M3 overlays: client drawer, static IP CRUD, connections flow graph + Fake-
 	};
 
 	const snap = {
-		version: '0.1.0',
+		version: '1.0.0',
 		time: now,
 		uptime: 86400,
 		board: { model: 'Qihoo 360V6', release: 'OpenWrt 25.12' },

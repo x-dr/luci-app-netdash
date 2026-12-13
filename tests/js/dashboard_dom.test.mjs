@@ -133,7 +133,7 @@ test('dashboard mounts 360V6 NSS snapshot, dual exit IPs, 6-row netinfo, interac
 	const now = 1765632000;
 
 	const snap = {
-		version: '0.1.0',
+		version: '1.0.0',
 		time: now,
 		uptime: 435600,
 		board: { model: 'Qihoo 360V6', release: 'LibWrt 25.12-nss' },
