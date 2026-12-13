@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Static and structural checks for luci-app-netdash."""
+"""Static, structural, and syntax checks for luci-app-netdash."""
 
 import json
-import os
 import re
 import shutil
 import stat
@@ -17,6 +16,8 @@ REQUIRED_FILES = [
     "NOTICE",
     "README.md",
     "Makefile",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
     "docs/luci-app-netdash-design.md",
     "root/etc/config/netdash",
     "root/etc/init.d/netdash-collector",
@@ -25,8 +26,14 @@ REQUIRED_FILES = [
     "root/usr/share/luci/menu.d/zzz-luci-app-netdash.json",
     "root/usr/share/rpcd/acl.d/luci-app-netdash.json",
     "root/usr/share/rpcd/ucode/netdash.uc",
-    "root/usr/share/netdash/collector.uc",
+    "root/usr/share/netdash/iputil.uc",
+    "root/usr/share/netdash/wan.uc",
+    "root/usr/share/netdash/wifi.uc",
+    "root/usr/share/netdash/hardware.uc",
+    "root/usr/share/netdash/accounting.uc",
     "root/usr/share/netdash/public_ip.uc",
+    "root/usr/share/netdash/collector.uc",
+    "root/usr/share/netdash/snapshot.uc",
     "htdocs/luci-static/resources/view/netdash/overview.js",
     "htdocs/luci-static/resources/netdash/netdash.css",
 ]
@@ -35,6 +42,11 @@ EXECUTABLE_FILES = [
     "root/etc/init.d/netdash-collector",
     "root/usr/libexec/netdash-run",
 ]
+
+UCODE_SCRIPT_FILES = {
+    "root/usr/share/netdash/collector.uc",
+    "root/usr/share/rpcd/ucode/netdash.uc",
+}
 
 
 def fail(msg: str) -> None:
@@ -59,16 +71,30 @@ def check_makefile() -> None:
     for pattern in [
         r"^PKG_NAME:=luci-app-netdash$",
         r"^PKG_LICENSE:=Apache-2\.0$",
-        r"^PKGARCH:=all$",
         r"^\$\(eval \$\(call BuildPackage,luci-app-netdash\)\)$",
     ]:
         if not re.search(pattern, mk, re.MULTILINE):
             fail(f"Makefile missing expected directive matching {pattern}")
 
+    pkg_block = re.search(
+        r"define Package/luci-app-netdash\b(.*?)^endef$",
+        mk,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not pkg_block or not re.search(r"^\s*PKGARCH:=all\s*$", pkg_block.group(1), re.MULTILINE):
+        fail("Makefile must set PKGARCH:=all inside define Package/luci-app-netdash")
+
 
 def check_menu_and_acl() -> None:
     menu_path = ROOT / "root/usr/share/luci/menu.d/zzz-luci-app-netdash.json"
     acl_path = ROOT / "root/usr/share/rpcd/acl.d/luci-app-netdash.json"
+    rpcd_path = ROOT / "root/usr/share/rpcd/ucode/netdash.uc"
+
+    for jf in sorted((ROOT / "root").rglob("*.json")):
+        try:
+            json.loads(jf.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            fail(f"invalid JSON in {jf.relative_to(ROOT)}: {exc}")
 
     menu = json.loads(menu_path.read_text(encoding="utf-8"))
     acl = json.loads(acl_path.read_text(encoding="utf-8"))
@@ -88,6 +114,17 @@ def check_menu_and_acl() -> None:
     for acl_name in entry.get("depends", {}).get("acl", []):
         if acl_name not in acl:
             fail(f"menu depends on ACL '{acl_name}' not defined in acl.d")
+
+    rpcd_src = rpcd_path.read_text(encoding="utf-8")
+    acl_entry = acl.get("luci-app-netdash", {})
+    read_methods = set(acl_entry.get("read", {}).get("ubus", {}).get("netdash", []))
+    write_methods = set(acl_entry.get("write", {}).get("ubus", {}).get("netdash", []))
+    if read_methods & write_methods:
+        fail(f"ACL read/write overlap: {sorted(read_methods & write_methods)}")
+
+    for method in sorted(read_methods | write_methods):
+        if not re.search(rf"\b{re.escape(method)}\s*:\s*\{{", rpcd_src):
+            fail(f"ACL references ubus method 'netdash.{method}' not defined in netdash.uc")
 
 
 def check_shell_scripts() -> None:
@@ -128,15 +165,20 @@ def check_ucode_files() -> None:
         print("INFO: ucode not installed locally; skipping ucode compile check")
         return
 
+    mock_dir = ROOT / "tests/ucode/mocks"
+    extra_args = ["-L", str(mock_dir)] if mock_dir.is_dir() else []
+
     for uc_file in sorted((ROOT / "root").rglob("*.uc")):
+        rel = uc_file.relative_to(ROOT).as_posix()
+        mode_flag = "-c" if rel in UCODE_SCRIPT_FILES else "-cmodule"
         res = subprocess.run(
-            [ucode, "-c", str(uc_file)],
+            [ucode, mode_flag, "-o", "/dev/null", *extra_args, str(uc_file)],
             capture_output=True,
             text=True,
             check=False,
         )
         if res.returncode != 0:
-            fail(f"ucode syntax error in {uc_file.relative_to(ROOT)}: {res.stderr.strip()}")
+            fail(f"ucode syntax error in {rel}: {res.stderr.strip()}")
 
 
 def main() -> None:

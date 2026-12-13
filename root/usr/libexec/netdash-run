@@ -1,12 +1,17 @@
 #!/bin/sh
 # Bounded runtime helper for external or potentially slow commands.
-case "$1" in
+cmd="$1"
+[ -n "$cmd" ] || exit 2
+shift
+
+case "$cmd" in
 	public_ip)
 		limit=30
-		/usr/bin/ucode /usr/share/netdash/public_ip.uc &
+		/usr/bin/ucode -L /usr/share/netdash -e 'import { run_cli } from "public_ip"; run_cli();' "$@" &
 		;;
 	accounting)
 		limit=3
+		[ -x /usr/sbin/nlbw ] || exit 127
 		/usr/sbin/nlbw -c json &
 		;;
 	*)
@@ -15,8 +20,15 @@ case "$1" in
 esac
 
 child=$!
-(sleep "$limit"; kill -TERM "$child" 2>/dev/null) >/dev/null 2>&1 &
+(
+	sleep "$limit" &
+	spid=$!
+	trap 'kill -TERM "$spid" 2>/dev/null; exit 0' INT TERM
+	wait "$spid" 2>/dev/null
+	kill -TERM "$child" 2>/dev/null
+) >/dev/null 2>&1 &
 guard=$!
+
 trap 'kill -TERM "$child" "$guard" 2>/dev/null; exit 1' INT TERM
 wait "$child"
 status=$?

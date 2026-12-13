@@ -1,15 +1,30 @@
 'use strict';
 
-import { cursor } from 'uci';
 import { connect } from 'ubus';
+import { build_snapshot } from '../../netdash/snapshot.uc';
+import { trigger_public_ip_refresh } from '../../netdash/public_ip.uc';
 
-const bus = connect();
+let bus = connect();
 
 function ubus_call(obj, method, args) {
+	if (!bus)
+		bus = connect();
+	if (!bus)
+		return {};
 	try {
 		return bus.call(obj, method, args ?? {}) ?? {};
 	} catch (e) {
-		return {};
+		try {
+			bus.disconnect();
+		} catch (err) {}
+		bus = connect();
+		if (!bus)
+			return {};
+		try {
+			return bus.call(obj, method, args ?? {}) ?? {};
+		} catch (err) {
+			return {};
+		}
 	}
 }
 
@@ -17,25 +32,13 @@ const methods = {
 	snapshot: {
 		args: { history: true },
 		call: function(request) {
-			const cfg = cursor();
-			const board = ubus_call('system', 'board');
-			const info = ubus_call('system', 'info');
-			return {
-				version: '0.1.0',
-				time: time(),
-				uptime: info.uptime ?? 0,
-				board: {
-					model: board.model ?? 'OpenWrt',
-					release: board.release?.description ?? ''
-				},
-				settings: {
-					brand_title: trim('' + (cfg.get('netdash', 'main', 'brand_title') ?? '')),
-					wan: trim('' + (cfg.get('netdash', 'main', 'wan') ?? 'auto')) || 'auto',
-					overseas_ip_enabled: (cfg.get('netdash', 'main', 'overseas_ip_enabled') ?? '1') != '0',
-					overseas_ip_url: trim('' + (cfg.get('netdash', 'main', 'overseas_ip_url') ?? 'https://ip.xxd.workers.dev/'))
-				},
-				stub: true
-			};
+			return build_snapshot(request?.args ?? {}, ubus_call);
+		}
+	},
+
+	public_ip_refresh: {
+		call: function() {
+			return trigger_public_ip_refresh();
 		}
 	},
 
@@ -53,12 +56,6 @@ const methods = {
 		},
 		call: function(request) {
 			return { total: 0, tcp: 0, udp: 0, other: 0, items: [], graph: { nodes: [], links: [] }, stub: true };
-		}
-	},
-
-	public_ip_refresh: {
-		call: function() {
-			return { started: false, reason: 'M1 not implemented yet', stub: true };
 		}
 	},
 

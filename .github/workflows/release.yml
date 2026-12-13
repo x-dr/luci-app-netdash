@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag (e.g. v1.0.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify before release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache ucode binary
+        id: cache-ucode
+        uses: actions/cache@v6
+        with:
+          path: /tmp/ucode-bin
+          key: ucode-ubuntu-24.04-v1
+
+      - name: Install or restore ucode interpreter
+        run: |
+          if [ "${{ steps.cache-ucode.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq cmake pkg-config libjson-c-dev
+            git clone --depth 1 https://github.com/jow-/ucode.git /tmp/ucode-src
+            cmake -S /tmp/ucode-src -B /tmp/ucode-src/build \
+              -DCMAKE_INSTALL_PREFIX=/tmp/ucode-bin \
+              -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF -DULOOP_SUPPORT=OFF \
+              -DNL80211_SUPPORT=OFF -DRTNL_SUPPORT=OFF -DDEBUG_SUPPORT=OFF
+            cmake --build /tmp/ucode-src/build -j"$(nproc)"
+            cmake --install /tmp/ucode-src/build
+          fi
+          echo "/tmp/ucode-bin/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=/tmp/ucode-bin/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Run package structural and syntax checks
+        run: python3 tests/check_package.py
+
+      - name: Run ucode unit tests
+        run: |
+          for t in tests/ucode/*.test.uc; do
+            [ -f "$t" ] || continue
+            echo "==> $t"
+            ucode -L "$PWD/tests/ucode/mocks" "$t"
+          done
+
+      - name: Run JS unit tests (if present)
+        run: |
+          if ls tests/js/*.test.mjs >/dev/null 2>&1; then
+            node --test tests/js/*.test.mjs
+          fi
+
+  build:
+    name: Build OpenWrt ${{ matrix.openwrt }} (.${{ matrix.ext }})
+    needs: verify
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - openwrt: '24.10.8'
+            image: 'ghcr.io/openwrt/sdk:x86-64-24.10.8'
+            ext: 'ipk'
+          - openwrt: '25.12.6'
+            image: 'ghcr.io/openwrt/sdk:x86-64-25.12.6'
+            ext: 'apk'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Determine package version
+        id: ver
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if [[ "$TAG" == v* ]]; then
+            echo "pkg_version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "pkg_version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build package in OpenWrt SDK
+        run: |
+          mkdir -p dist
+          chmod 0777 dist
+          docker run --rm \
+            -e EXT="${{ matrix.ext }}" \
+            -e PKG_VER="${{ steps.ver.outputs.pkg_version }}" \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
+            -v "${GITHUB_WORKSPACE}/dist:/out" \
+            "${{ matrix.image }}" \
+            sh -euc '
+              [ -d ./scripts ] || ./setup.sh
+              rm -rf package/luci-app-netdash
+              mkdir -p package/luci-app-netdash
+              cp -r /src/Makefile /src/LICENSE /src/NOTICE /src/root /src/htdocs package/luci-app-netdash/
+              if [ -n "$PKG_VER" ]; then
+                sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${PKG_VER}/" package/luci-app-netdash/Makefile
+              fi
+              make defconfig
+              make package/luci-app-netdash/compile V=s
+              found=$(find bin -type f -name "luci-app-netdash*.${EXT}")
+              if [ -z "$found" ]; then
+                echo "ERROR: built package not found" >&2
+                exit 1
+              fi
+              for f in $found; do
+                cp -v "$f" /out/
+              done
+            '
+
+      - name: Upload built package
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-${{ matrix.ext }}
+          path: dist/luci-app-netdash*.${{ matrix.ext }}
+
+  publish:
+    name: Publish release artifacts
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download built packages
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum luci-app-netdash*.ipk luci-app-netdash*.apk > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Upload combined release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: luci-app-netdash-release-assets
+          path: release-assets/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/*.ipk
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt
