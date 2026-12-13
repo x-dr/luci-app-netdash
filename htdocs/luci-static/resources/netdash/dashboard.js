@@ -4,6 +4,9 @@
 'require netdash.exit_ip as exitIp';
 'require netdash.charts as charts';
 'require netdash.clients as clientsMod';
+'require netdash.drawer as drawerMod';
+'require netdash.connections as connectionsMod';
+'require netdash.settings as settingsMod';
 
 // Main dashboard assembler, 3s polling loop, visibility pause, and hardware/NSS/port rendering.
 
@@ -65,6 +68,26 @@ function mount(root, api) {
 	var lastSnap = null;
 	var inFlight = false;
 
+	// M3 Interactive Overlays: Connections Modal, Client Detail Drawer, Settings Modal
+	var connectionsModal = connectionsMod.createConnectionsModal({
+		connections: api.connections
+	});
+
+	var clientDrawer = drawerMod.createClientDrawer({
+		deviceSave: api.deviceSave,
+		staticIpGet: api.staticIpGet,
+		staticIpSave: api.staticIpSave,
+		onChanged: function() { poll(false); },
+		onOpenConnections: function(opts) { connectionsModal.open(opts); }
+	});
+
+	var settingsModal = settingsMod.createSettingsModal({
+		settingsSave: api.settingsSave,
+		configExport: api.configExport,
+		configImport: api.configImport,
+		onSaved: function() { poll(false); }
+	});
+
 	// Header & status strip
 	var titleEl = el('h2', { 'class': 'nd-title', 'text': 'OpenWrt' });
 	var settingsBtn = el('button', {
@@ -75,7 +98,7 @@ function mount(root, api) {
 			if (typeof api.openSettings === 'function')
 				api.openSettings(lastSnap);
 			else
-				core.showToast('设置弹窗将在 M3 阶段接入');
+				settingsModal.open(lastSnap);
 		}
 	}, [core.icon('settings', 15), el('span', { 'text': '设置' })]);
 
@@ -145,7 +168,7 @@ function mount(root, api) {
 			if (typeof api.openConnections === 'function')
 				api.openConnections(lastSnap);
 			else
-				core.showToast('实时连接监控弹窗将在 M3 阶段接入');
+				connectionsModal.open({});
 		},
 		'onkeydown': function(ev) {
 			if (ev.key === 'Enter' || ev.key === ' ') {
@@ -208,7 +231,7 @@ function mount(root, api) {
 			if (typeof api.openClientDrawer === 'function')
 				api.openClientDrawer(client, lastSnap);
 			else
-				core.showToast((client.name || client.mac) + (client.ip ? (' · ' + client.ip) : '') + '（终端详情抽屉将在 M3 阶段接入）');
+				clientDrawer.open(client, lastSnap);
 		}
 	});
 
@@ -283,7 +306,10 @@ function mount(root, api) {
 				wifiCard
 			])
 		]),
-		portsCard
+		portsCard,
+		clientDrawer.el,
+		connectionsModal.el,
+		settingsModal.el
 	]);
 
 	root.textContent = '';
@@ -745,6 +771,9 @@ function mount(root, api) {
 		clearTimeout(pollTimer);
 		exitCard.destroy();
 		trafficChart.destroy();
+		clientDrawer.destroy();
+		connectionsModal.destroy();
+		settingsModal.destroy();
 		if (typeof document !== 'undefined')
 			document.removeEventListener('visibilitychange', onVisibilityChange);
 		if (typeof window !== 'undefined')

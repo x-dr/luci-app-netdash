@@ -296,11 +296,24 @@ function el(tag, attrs, children) {
 	if (attrs) {
 		Object.keys(attrs).forEach(function(k) {
 			var v = attrs[k];
+			if (k === 'checked') {
+				node.checked = !!v;
+				if (v) node.setAttribute('checked', '');
+				return;
+			}
+			if (k === 'selected') {
+				node.selected = !!v;
+				if (v) node.setAttribute('selected', '');
+				return;
+			}
 			if (v == null || v === false)
 				return;
 			if (k === 'class') node.className = String(v);
 			else if (k === 'text') node.textContent = String(v);
-			else if (k === 'style' && typeof v === 'object') {
+			else if (k === 'value') {
+				node.value = String(v);
+				node.setAttribute('value', String(v));
+			} else if (k === 'style' && typeof v === 'object') {
 				Object.keys(v).forEach(function(sk) { node.style[sk] = v[sk]; });
 			} else if (k.slice(0, 2) === 'on' && typeof v === 'function') {
 				node.addEventListener(k.slice(2), v);
@@ -365,7 +378,13 @@ var ICON_PATHS = {
 	usb: ['M12 4v14', 'M9 7l3-3 3 3', 'M12 14l4-3V8', 'M12 16l-4-3v-2', 'M12 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'],
 	search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.35-4.35'],
 	copy: ['M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
-	check: ['M20 6L9 17l-5-5']
+	check: ['M20 6L9 17l-5-5'],
+	close: ['M18 6L6 18', 'M6 6l12 12'],
+	tablet: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M12 17h.01'],
+	iot: ['M12 2v4', 'M12 18v4', 'M4.93 4.93l2.83 2.83', 'M16.24 16.24l2.83 2.83', 'M2 12h4', 'M18 12h4', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'],
+	router: ['M3 14h18v6H3z', 'M7 17h.01', 'M11 17h.01', 'M7 14V7', 'M17 14V7', 'M5 5a3 3 0 0 1 4 0', 'M15 5a3 3 0 0 1 4 0'],
+	pause: ['M6 4h4v16H6z', 'M14 4h4v16h-4z'],
+	play: ['M6 4l14 8-14 8z']
 };
 
 function icon(name, size, className) {
@@ -443,7 +462,8 @@ function showToast(message, kind) {
 		toastEl = el('div', {
 			'class': 'nd-toast',
 			'role': 'status',
-			'aria-live': 'polite'
+			'aria-live': 'polite',
+			'popover': 'manual'
 		});
 		document.body.appendChild(toastEl);
 	}
@@ -455,13 +475,77 @@ function showToast(message, kind) {
 	lastToastMsg = msg;
 	toastEl.className = 'nd-toast' + (kind === 'error' ? ' is-error' : '');
 	toastEl.textContent = msg;
+	if (typeof toastEl.showPopover === 'function') {
+		try {
+			if (typeof toastEl.hidePopover === 'function')
+				toastEl.hidePopover();
+		} catch (e) {}
+		try { toastEl.showPopover(); } catch (e2) {}
+	}
 	toastEl.classList.add('is-visible');
 	toastTimer = setTimeout(function() {
 		if (toastEl) {
 			toastEl.classList.remove('is-visible');
 			toastEl.textContent = '';
+			if (typeof toastEl.hidePopover === 'function') {
+				try { toastEl.hidePopover(); } catch (e) {}
+			}
 		}
 	}, 2200);
+}
+
+function enhanceDialog(dialog, onClose) {
+	dialog.setAttribute('closedby', 'any');
+	var hasClosedBy = typeof HTMLDialogElement !== 'undefined' && ('closedBy' in HTMLDialogElement.prototype);
+	if (!hasClosedBy) {
+		var pressedOutside = false;
+		var isOutside = function(ev) {
+			if (typeof dialog.getBoundingClientRect !== 'function')
+				return false;
+			var r = dialog.getBoundingClientRect();
+			return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+		};
+		dialog.addEventListener('pointerdown', function(ev) {
+			pressedOutside = isOutside(ev);
+		});
+		dialog.addEventListener('pointerup', function(ev) {
+			if (pressedOutside && isOutside(ev))
+				closeDialog(dialog);
+			pressedOutside = false;
+		});
+	}
+	dialog.addEventListener('close', function() {
+		dialog.returnValue = '';
+		if (typeof onClose === 'function')
+			onClose();
+	});
+}
+
+function openDialog(dialog) {
+	if (!dialog.isConnected && document.body)
+		document.body.appendChild(dialog);
+	if (typeof dialog.showModal === 'function') {
+		if (!dialog.open)
+			dialog.showModal();
+	} else {
+		dialog.open = true;
+		dialog.setAttribute('open', '');
+	}
+}
+
+function closeDialog(dialog) {
+	if (!dialog)
+		return;
+	if (typeof dialog.close === 'function') {
+		if (dialog.open)
+			dialog.close();
+	} else {
+		dialog.open = false;
+		if (typeof dialog.removeAttribute === 'function')
+			dialog.removeAttribute('open');
+		if (typeof dialog.dispatchEvent === 'function')
+			dialog.dispatchEvent({ type: 'close' });
+	}
 }
 
 return baseclass.extend({
@@ -488,5 +572,8 @@ return baseclass.extend({
 	icon: icon,
 	guessDeviceIcon: guessDeviceIcon,
 	copyText: copyText,
-	showToast: showToast
+	showToast: showToast,
+	enhanceDialog: enhanceDialog,
+	openDialog: openDialog,
+	closeDialog: closeDialog
 });

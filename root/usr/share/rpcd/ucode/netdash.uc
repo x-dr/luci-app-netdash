@@ -3,6 +3,10 @@
 import { connect } from 'ubus';
 import { build_snapshot } from '../../netdash/snapshot.uc';
 import { trigger_public_ip_refresh } from '../../netdash/public_ip.uc';
+import { query_connections } from '../../netdash/connections.uc';
+import { save_device } from '../../netdash/device_ops.uc';
+import { get_static_ip, save_static_ip } from '../../netdash/static_ip.uc';
+import { save_settings, export_config, import_config } from '../../netdash/settings.uc';
 
 let bus = connect();
 
@@ -55,28 +59,28 @@ const methods = {
 			view: ''
 		},
 		call: function(request) {
-			return { total: 0, tcp: 0, udp: 0, other: 0, items: [], graph: { nodes: [], links: [] }, stub: true };
+			return query_connections(request?.args ?? {}, ubus_call);
 		}
 	},
 
 	device_save: {
 		args: { mac: '', name: '', icon: '', access: '' },
-		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+		call: function(request) {
+			return save_device(request?.args ?? {});
 		}
 	},
 
 	static_ip_get: {
 		args: { mac: '' },
-		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+		call: function(request) {
+			return get_static_ip(request?.args ?? {}, ubus_call);
 		}
 	},
 
 	static_ip_save: {
 		args: { mac: '', action: '', ip: '', name: '' },
-		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+		call: function(request) {
+			return save_static_ip(request?.args ?? {}, ubus_call);
 		}
 	},
 
@@ -89,21 +93,21 @@ const methods = {
 			overseas_ip_enabled: true,
 			overseas_ip_url: ''
 		},
-		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+		call: function(request) {
+			return save_settings(request?.args ?? {});
 		}
 	},
 
 	config_export: {
 		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+			return export_config();
 		}
 	},
 
 	config_import: {
 		args: { payload: '' },
-		call: function() {
-			return { ok: false, error: 'M3 not implemented yet', stub: true };
+		call: function(request) {
+			return import_config(request?.args ?? {});
 		}
 	}
 };
