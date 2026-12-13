@@ -29,6 +29,7 @@ REQUIRED_FILES = [
     "root/usr/share/netdash/iputil.uc",
     "root/usr/share/netdash/wan.uc",
     "root/usr/share/netdash/wifi.uc",
+    "root/usr/share/netdash/hosts.uc",
     "root/usr/share/netdash/hardware.uc",
     "root/usr/share/netdash/accounting.uc",
     "root/usr/share/netdash/public_ip.uc",

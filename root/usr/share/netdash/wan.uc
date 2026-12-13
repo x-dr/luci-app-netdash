@@ -146,6 +146,57 @@ function parse_kernel_global_ipv6(raw_out) {
 	return fallback ?? deprecated_fallback;
 }
 
+function parse_proc_if_inet6(raw_out, target_devs) {
+	if (type(raw_out) != 'string' || !length(raw_out))
+		return {};
+	let best = {};
+	let fallback = {};
+	let deprecated_fb = {};
+	for (let line in split(raw_out, '\n')) {
+		let cols = split(trim(line), /\s+/);
+		if (length(cols) < 6)
+			continue;
+		let hex32 = lc(cols[0]);
+		let scope = lc(cols[3]);
+		let dev = cols[5];
+		if (scope != '00' || length(hex32) != 32)
+			continue;
+		if (target_devs && !target_devs[dev])
+			continue;
+		let expanded = substr(hex32, 0, 4) + ':' + substr(hex32, 4, 4) + ':' +
+			substr(hex32, 8, 4) + ':' + substr(hex32, 12, 4) + ':' +
+			substr(hex32, 16, 4) + ':' + substr(hex32, 20, 4) + ':' +
+			substr(hex32, 24, 4) + ':' + substr(hex32, 28, 4);
+		if (!is_global_ipv6(expanded))
+			continue;
+		let disp = compress_ipv6(expanded);
+		let flags = hex(cols[4]);
+		let deprecated = (flags & 0x20) != 0;
+		let temporary = (flags & 0x01) != 0;
+		if (!deprecated && !temporary) {
+			if (!best[dev]) best[dev] = disp;
+		} else if (!deprecated) {
+			if (!fallback[dev]) fallback[dev] = disp;
+		} else {
+			if (!deprecated_fb[dev]) deprecated_fb[dev] = disp;
+		}
+	}
+	let out = {};
+	if (target_devs) {
+		for (let dev in keys(target_devs)) {
+			let addr = best[dev] ?? fallback[dev] ?? deprecated_fb[dev];
+			if (addr)
+				out[dev] = addr;
+		}
+	} else {
+		for (let bucket in [deprecated_fb, fallback, best]) {
+			for (let dev, addr in bucket)
+				out[dev] = addr;
+		}
+	}
+	return out;
+}
+
 function extract_ipv6(st, st6_list, kernel_v6_addr, lan_pd_fallback) {
 	let list6 = type(st6_list) == 'array'
 		? st6_list
@@ -603,15 +654,21 @@ function discover_wans(cfg, ubus_call_fn) {
 		if (rm && is_valid_ipv4(rm[1]))
 			opts.system_gateway = rm[1];
 	}
-	let probed = {};
-	for (let dev in missing_v6_devs) {
-		if (probed[dev])
-			continue;
-		probed[dev] = true;
-		let out = run_cmd('ip -6 addr show dev ' + dev + ' scope global 2>/dev/null');
-		let addr = parse_kernel_global_ipv6(out);
-		if (addr)
-			opts.kernel_v6[dev] = addr;
+	if (length(missing_v6_devs)) {
+		let target_set = {};
+		for (let dev in missing_v6_devs)
+			target_set[dev] = true;
+		let proc_v6 = fs.readfile('/proc/net/if_inet6');
+		if (proc_v6 != null) {
+			opts.kernel_v6 = parse_proc_if_inet6(proc_v6, target_set);
+		} else {
+			for (let dev in keys(target_set)) {
+				let out = run_cmd('ip -6 addr show dev ' + dev + ' scope global 2>/dev/null');
+				let addr = parse_kernel_global_ipv6(out);
+				if (addr)
+					opts.kernel_v6[dev] = addr;
+			}
+		}
 	}
 	return resolve_wans(cfg_wan, dump_list, fw_zones, opts);
 }
@@ -694,6 +751,7 @@ export {
 	extract_dns,
 	pick_ipv6_entry,
 	parse_kernel_global_ipv6,
+	parse_proc_if_inet6,
 	extract_ipv6,
 	format_wan_label,
 	resolve_wans,

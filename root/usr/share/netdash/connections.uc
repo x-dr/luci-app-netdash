@@ -11,6 +11,7 @@ import {
 	normalize_mac
 } from './iputil.uc';
 import { collect_router_ips } from './wan.uc';
+import { read_dhcp_leases, read_host_hints, parse_hosts_file } from './hosts.uc';
 import {
 	service_label,
 	parse_rate_state_tsv,
@@ -135,23 +136,7 @@ function parse_conntrack_detail(line) {
 }
 
 function load_hosts_map() {
-	let hosts = {};
-	let raw = fs.readfile('/etc/hosts');
-	if (!raw) return hosts;
-	for (let line in split(raw, '\n')) {
-		let h = index(line, '#');
-		if (h >= 0) line = substr(line, 0, h);
-		line = trim(line);
-		if (!length(line)) continue;
-		let cols = split(line, /\s+/);
-		if (length(cols) < 2) continue;
-		let hk = canon_ip(cols[0]);
-		let name = cols[1];
-		if (!length(hk) || !length(name) || match(lc(name), /^(localhost|ip6-)/))
-			continue;
-		if (!hosts[hk]) hosts[hk] = name;
-	}
-	return hosts;
+	return parse_hosts_file(fs.readfile('/etc/hosts'));
 }
 
 function query_connections(req, call_fn, opts) {
@@ -228,7 +213,15 @@ function query_connections(req, call_fn, opts) {
 
 	let ip_map = {};
 	let verified_macs = {};
-	let leases = call_fn('luci-rpc', 'getDHCPLeases', {});
+	let raw_neigh = exists(opts, 'raw_neigh') ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
+	let hosts_map = opts.hosts_map ?? load_hosts_map();
+	let host_opts = {
+		in_rpcd: !!opts.in_rpcd,
+		lease_files: opts.lease_files,
+		raw_neigh,
+		hosts_map
+	};
+	let leases = read_dhcp_leases(cfg, call_fn, host_opts);
 	for (let lease in (leases.dhcp_leases ?? [])) {
 		let lmac = normalize_mac(lease?.macaddr);
 		if (!lmac || !lease?.ipaddr || router_macs[lmac]) continue;
@@ -245,8 +238,12 @@ function query_connections(req, call_fn, opts) {
 		}
 	}
 
-	let hints = call_fn('luci-rpc', 'getHostHints', {});
-	let raw_neigh = exists(opts, 'raw_neigh') ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
+	let hints = read_host_hints(cfg, call_fn, {
+		in_rpcd: !!opts.in_rpcd,
+		leases_by_mac: leases.by_mac,
+		raw_neigh,
+		hosts_map
+	});
 	for (let line in split(raw_neigh ?? '', '\n')) {
 		let m = match(line, /^([0-9a-fA-F:.]+)\s+dev\s+([A-Za-z0-9_.:-]+).*lladdr\s+([0-9a-fA-F:]{17})/);
 		if (!m || (length(keys(lan_devs)) && !lan_devs[m[2]])) continue;
@@ -303,7 +300,6 @@ function query_connections(req, call_fn, opts) {
 	let next_flows_cnt = 0;
 	let next_truncated = false;
 
-	let hosts_map = want_graph ? (opts.hosts_map ?? load_hosts_map()) : {};
 	let graph_acc = want_graph ? create_graph_accumulator({
 		group_by, scope, weight, router_ips, ip_map, hosts_map,
 		single_device: length(filter_ip) > 0

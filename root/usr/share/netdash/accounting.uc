@@ -127,6 +127,7 @@ function create_conntrack_processor(ctx) {
 	let has_any_bytes = false;
 	let has_hw_offload = false;
 	let step_deltas = {};
+	let conn_by_ip = {};
 	let canon_cache = {};
 
 	let fast_canon = (ip) => {
@@ -144,6 +145,8 @@ function create_conntrack_processor(ctx) {
 
 	return {
 		feed: (line) => {
+			if (!has_hw_offload && type(line) == 'string' && index(line, '[HW_OFFLOAD]') >= 0)
+				has_hw_offload = true;
 			let parsed = parse_conntrack_line(line);
 			if (!parsed)
 				return;
@@ -157,6 +160,14 @@ function create_conntrack_processor(ctx) {
 			let m1 = lan_ip_to_mac[s1k];
 			let m2 = lan_ip_to_mac[d1k];
 			let m2r = s2k ? lan_ip_to_mac[s2k] : null;
+
+			// Track per-LAN-IP connection counts for fast snapshot cache reuse
+			if (m1)
+				conn_by_ip[s1k] = (conn_by_ip[s1k] ?? 0) + 1;
+			if (m2 && d1k != s1k)
+				conn_by_ip[d1k] = (conn_by_ip[d1k] ?? 0) + 1;
+			else if (m2r && s2k != s1k && s2k != d1k)
+				conn_by_ip[s2k] = (conn_by_ip[s2k] ?? 0) + 1;
 
 			let mac = null, rx = 0, tx = 0;
 			if (m1 && !m2 && !lan_self_ips[d1k]) {
@@ -192,7 +203,8 @@ function create_conntrack_processor(ctx) {
 			return {
 				has_any_bytes,
 				has_hw_offload,
-				step_deltas
+				step_deltas,
+				conn_by_ip
 			};
 		}
 	};

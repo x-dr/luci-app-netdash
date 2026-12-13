@@ -113,6 +113,8 @@ function createTrafficChart() {
 	var latestState = { history: [], traffic_stats: null };
 	var uid = 'nd-ch-' + Math.random().toString(36).slice(2, 8);
 	var measuredWidth = 640;
+	var isHovering = false;
+	var pendingRender = false;
 
 	var tabBtns = {};
 	var tabsEl = el('div', { 'class': 'nd-seg', 'role': 'tablist', 'aria-label': '流量趋势时间范围' }, [
@@ -315,6 +317,7 @@ function createTrafficChart() {
 				'class': 'nd-chart-hit'
 			});
 			hit.addEventListener('pointermove', function(ev) {
+				isHovering = true;
 				var rect = svg.getBoundingClientRect();
 				if (!rect.width) return;
 				var svgX = ((ev.clientX - rect.left) / rect.width) * W;
@@ -346,10 +349,15 @@ function createTrafficChart() {
 				);
 			});
 			hit.addEventListener('pointerleave', function() {
+				isHovering = false;
 				hoverLine.classList.remove('is-visible');
 				hoverDotRx.classList.remove('is-visible');
 				hoverDotTx.classList.remove('is-visible');
 				hideTip();
+				if (pendingRender) {
+					pendingRender = false;
+					render();
+				}
 			});
 			svg.appendChild(hit);
 		}
@@ -523,6 +531,10 @@ function createTrafficChart() {
 			measuredWidth = stageEl.clientWidth;
 		latestState.history = historySamples || [];
 		latestState.traffic_stats = trafficStats || null;
+		if (isHovering && mode === '15m') {
+			pendingRender = true;
+			return;
+		}
 		render();
 	}
 

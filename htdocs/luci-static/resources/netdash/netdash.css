@@ -98,9 +98,44 @@ body.dark {
 .nd-shell *::after,
 dialog.nd-drawer,
 dialog.nd-drawer *,
+dialog.nd-drawer *::before,
+dialog.nd-drawer *::after,
 dialog.nd-modal,
-dialog.nd-modal * {
+dialog.nd-modal *,
+dialog.nd-modal *::before,
+dialog.nd-modal *::after {
 	box-sizing: border-box;
+}
+
+/* Isolate NetDash controls from LuCI theme global resets (e.g. luci-theme-bootstrap cascade.css) */
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) [hidden] {
+	display: none !important;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) :is(button, input, select, textarea, label) {
+	font-family: inherit;
+	line-height: 1.35;
+	margin: 0;
+	box-shadow: none;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) input[type="search"] {
+	box-sizing: border-box;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) button {
+	word-break: normal;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) button:hover {
+	box-shadow: none;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) option {
+	background: var(--nd-bg);
+	color: var(--nd-ink);
 }
 
 .nd-shell {
@@ -123,13 +158,20 @@ dialog.nd-modal * {
 	vertical-align: middle;
 }
 
-/* Header */
+/* Header (uses <div> to avoid LuCI theme global <header> sticky/dark-bar rules) */
 .nd-header {
+	position: static;
+	z-index: auto;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
 	flex-wrap: wrap;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	box-shadow: none;
+	color: inherit;
 }
 
 .nd-title {
@@ -166,7 +208,7 @@ dialog.nd-modal * {
 
 .nd-head-btn:hover {
 	background: var(--nd-surface);
-	border-color: var(--nd-muted);
+	border-color: var(--nd-muted) !important;
 }
 
 .nd-head-btn.is-primary {
@@ -177,6 +219,7 @@ dialog.nd-modal * {
 
 .nd-head-btn.is-primary:hover {
 	opacity: 0.9;
+	border-color: transparent !important;
 }
 
 .nd-head-btn:focus-visible,
@@ -192,7 +235,8 @@ dialog.nd-modal * {
 .nd-dialog-close:focus-visible,
 .nd-btn:focus-visible,
 .nd-dev-pill:focus-visible,
-.nd-drawer-mac:focus-visible {
+.nd-drawer-mac:focus-visible,
+.nd-banner-retry:focus-visible {
 	outline: 2px solid var(--nd-up);
 	outline-offset: 2px;
 }
@@ -248,6 +292,25 @@ dialog.nd-modal * {
 	flex: none;
 }
 
+.nd-banner-retry {
+	appearance: none;
+	margin-left: auto;
+	padding: 3px 10px;
+	border-radius: 7px;
+	border: 1px solid currentColor;
+	background: transparent;
+	color: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: opacity 140ms var(--nd-ease);
+}
+
+.nd-banner-retry:hover {
+	opacity: 0.8;
+	border-color: currentColor !important;
+}
+
 /* KPI Grid (4 col desktop / 2x2 tablet & mobile) */
 .nd-kpi-grid {
 	display: grid;
@@ -267,6 +330,7 @@ dialog.nd-modal * {
 	gap: 10px;
 	min-height: 118px;
 	min-width: 0;
+	contain: layout style;
 }
 
 .nd-kpi-clickable {
@@ -364,6 +428,7 @@ dialog.nd-modal * {
 }
 
 .nd-progress-fill {
+	width: 0;
 	height: 100%;
 	border-radius: 999px;
 	background: var(--nd-up);
@@ -397,7 +462,7 @@ dialog.nd-modal * {
 
 .nd-icon-btn:hover {
 	background: var(--nd-surface-hover);
-	border-color: var(--nd-border-strong);
+	border-color: var(--nd-border-strong) !important;
 }
 
 .nd-icon-btn.is-spinning .nd-ico {
@@ -463,6 +528,7 @@ dialog.nd-modal * {
 
 .nd-exit-ip-btn:hover {
 	background: var(--nd-surface);
+	border-color: transparent !important;
 }
 
 .nd-exit-ip-btn.is-muted {
@@ -473,6 +539,7 @@ dialog.nd-modal * {
 
 .nd-exit-ip-btn.is-muted:hover {
 	background: transparent;
+	border-color: transparent !important;
 }
 
 .nd-exit-tag {
@@ -493,6 +560,7 @@ dialog.nd-modal * {
 	box-shadow: var(--nd-shadow);
 	padding: 16px 18px;
 	min-width: 0;
+	contain: layout style;
 }
 
 .nd-card-head {
@@ -538,6 +606,7 @@ dialog.nd-modal * {
 
 .nd-card-link:hover {
 	color: var(--nd-ink);
+	text-decoration: none;
 }
 
 /* Segmented controls */
@@ -567,11 +636,17 @@ dialog.nd-modal * {
 
 .nd-seg-btn:hover {
 	color: var(--nd-ink);
+	border-color: transparent !important;
 }
 
 .nd-seg-btn.is-active {
 	background: var(--nd-ink);
 	color: var(--nd-bg);
+}
+
+.nd-seg-btn.is-active:hover {
+	color: var(--nd-bg);
+	border-color: transparent !important;
 }
 
 /* Middle Equal-Height Row */
@@ -766,10 +841,18 @@ dialog.nd-modal * {
 	cursor: pointer;
 }
 
+.nd-wan-pill:hover {
+	border-color: var(--nd-border-strong) !important;
+}
+
 .nd-wan-pill.is-active {
 	background: var(--nd-ink);
 	color: var(--nd-bg);
 	border-color: transparent;
+}
+
+.nd-wan-pill.is-active:hover {
+	border-color: transparent !important;
 }
 
 .nd-wan-pill.is-down {
@@ -868,6 +951,7 @@ dialog.nd-modal * {
 
 .nd-copy-val:hover {
 	background: var(--nd-surface);
+	border-color: transparent !important;
 }
 
 .nd-latency-pill {
@@ -904,6 +988,7 @@ dialog.nd-modal * {
 
 .nd-dns-chip:hover {
 	background: var(--nd-surface-hover);
+	border-color: var(--nd-border-strong) !important;
 }
 
 .nd-v6-wrap {
@@ -949,8 +1034,9 @@ dialog.nd-modal * {
 
 .nd-search-box {
 	position: relative;
-	flex: 1 1 180px;
-	min-width: 150px;
+	flex: 1 1 200px;
+	min-width: 160px;
+	max-width: 100%;
 }
 
 .nd-search-ico {
@@ -962,8 +1048,10 @@ dialog.nd-modal * {
 	pointer-events: none;
 }
 
-.nd-search-input {
+:is(.nd-shell, dialog.nd-modal) input.nd-search-input {
+	display: block;
 	width: 100%;
+	min-width: 0;
 	height: 32px;
 	padding: 0 10px 0 30px;
 	border-radius: 8px;
@@ -971,12 +1059,16 @@ dialog.nd-modal * {
 	background: var(--nd-surface);
 	color: var(--nd-ink);
 	font-size: 13px;
+	line-height: normal;
+	box-sizing: border-box;
+	box-shadow: none;
 }
 
-.nd-search-input:focus {
+:is(.nd-shell, dialog.nd-modal) input.nd-search-input:focus {
 	outline: none;
-	border-color: var(--nd-up);
+	border-color: var(--nd-up) !important;
 	background: var(--nd-bg);
+	box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
 }
 
 .nd-filter-pills {
@@ -993,10 +1085,16 @@ dialog.nd-modal * {
 	color: var(--nd-muted);
 	font-size: 12px;
 	font-weight: 600;
-	padding: 4px 9px;
+	padding: 4px 10px;
 	border-radius: 999px;
+	white-space: nowrap;
 	cursor: pointer;
 	transition: background-color 140ms var(--nd-ease), color 140ms var(--nd-ease);
+}
+
+.nd-pill-btn:hover {
+	color: var(--nd-ink);
+	border-color: var(--nd-border-strong) !important;
 }
 
 .nd-pill-btn.is-active {
@@ -1005,15 +1103,42 @@ dialog.nd-modal * {
 	border-color: transparent;
 }
 
-.nd-select {
+.nd-pill-btn.is-active:hover {
+	color: var(--nd-bg);
+	border-color: transparent !important;
+}
+
+:is(.nd-shell, dialog.nd-modal) select.nd-select {
+	display: inline-block;
+	width: auto;
+	min-width: 112px;
+	max-width: 100%;
+	flex: 0 0 auto;
 	height: 32px;
-	padding: 0 8px;
+	padding: 0 28px 0 10px;
 	border-radius: 8px;
 	border: 1px solid var(--nd-border);
-	background: var(--nd-surface);
+	background-color: var(--nd-surface);
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 9px center;
+	background-size: 12px 12px;
 	color: var(--nd-ink);
 	font-size: 12.5px;
 	font-weight: 500;
+	line-height: normal;
+	-webkit-appearance: none;
+	appearance: none;
+	cursor: pointer;
+	box-sizing: border-box;
+	box-shadow: none;
+}
+
+:is(.nd-shell, dialog.nd-modal) select.nd-select:focus {
+	outline: none;
+	border-color: var(--nd-up) !important;
+	background-color: var(--nd-bg);
+	box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
 }
 
 .nd-table-wrap {
@@ -1201,6 +1326,7 @@ dialog.nd-modal * {
 .nd-expand-btn:hover {
 	background: var(--nd-surface);
 	color: var(--nd-ink);
+	border-color: var(--nd-border-strong) !important;
 }
 
 /* Container-query adaptation for narrow client tables */
@@ -1596,8 +1722,8 @@ dialog.nd-modal * {
 
 .nd-visually-hidden {
 	position: absolute;
-	width: 1px;
-	height: 1px;
+	width: 1px !important;
+	height: 1px !important;
 	padding: 0;
 	margin: -1px;
 	overflow: hidden;
@@ -1724,6 +1850,7 @@ dialog.nd-settings-modal {
 
 .nd-drawer-mac:hover {
 	color: var(--nd-ink);
+	border-color: transparent !important;
 }
 
 .nd-modal-title-group {
@@ -1770,6 +1897,7 @@ dialog.nd-settings-modal {
 .nd-dialog-close:hover {
 	background: var(--nd-surface-hover);
 	color: var(--nd-ink);
+	border-color: var(--nd-border-strong) !important;
 }
 
 /* Client Detail Drawer Content */
@@ -1975,7 +2103,8 @@ dialog.nd-settings-modal {
 	margin-top: -2px;
 }
 
-.nd-input {
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) .nd-input {
+	display: block;
 	width: 100%;
 	height: 36px;
 	padding: 0 11px;
@@ -1985,12 +2114,27 @@ dialog.nd-settings-modal {
 	color: var(--nd-ink);
 	font: inherit;
 	font-size: 13.5px;
+	line-height: normal;
+	box-sizing: border-box;
+	box-shadow: none;
 	transition: border-color 140ms var(--nd-ease), box-shadow 140ms var(--nd-ease);
 }
 
-.nd-input:focus {
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) select.nd-input {
+	padding: 0 30px 0 11px;
+	-webkit-appearance: none;
+	appearance: none;
+	background-color: var(--nd-bg);
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 10px center;
+	background-size: 12px 12px;
+	cursor: pointer;
+}
+
+:is(.nd-shell, dialog.nd-drawer, dialog.nd-modal) .nd-input:focus {
 	outline: none;
-	border-color: var(--nd-up);
+	border-color: var(--nd-up) !important;
 	box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
 }
 
@@ -2037,6 +2181,7 @@ dialog.nd-settings-modal {
 
 .nd-btn:hover {
 	background: var(--nd-surface-hover);
+	border-color: var(--nd-border-strong) !important;
 }
 
 .nd-btn.is-primary {
@@ -2047,6 +2192,7 @@ dialog.nd-settings-modal {
 
 .nd-btn.is-primary:hover {
 	opacity: 0.9;
+	border-color: transparent !important;
 }
 
 .nd-btn.is-danger {
@@ -2057,6 +2203,7 @@ dialog.nd-settings-modal {
 
 .nd-btn.is-danger:hover {
 	opacity: 0.88;
+	border-color: var(--nd-danger-border) !important;
 }
 
 /* Settings Modal */
@@ -2086,12 +2233,24 @@ dialog.nd-settings-modal {
 	cursor: pointer;
 }
 
-.nd-switch-row input[type="checkbox"] {
+dialog.nd-modal .nd-switch-row input[type="checkbox"] {
 	flex: none;
+	-webkit-appearance: checkbox;
+	appearance: auto;
 	width: 16px;
 	height: 16px;
+	padding: 0;
 	margin: 2px 0 0;
+	border: initial;
+	background: transparent;
+	box-shadow: none;
 	accent-color: var(--nd-up);
+}
+
+dialog.nd-modal .nd-switch-row input[type="checkbox"]::before,
+dialog.nd-modal .nd-switch-row input[type="checkbox"]::after {
+	content: none;
+	display: none;
 }
 
 .nd-switch-row > span {
@@ -2192,10 +2351,18 @@ dialog.nd-settings-modal {
 	font-weight: 700;
 }
 
+.nd-dev-pill:hover {
+	border-color: var(--nd-border-strong) !important;
+}
+
 .nd-dev-pill.is-active {
 	background: var(--nd-ink);
 	color: var(--nd-bg);
 	border-color: transparent;
+}
+
+.nd-dev-pill.is-active:hover {
+	border-color: transparent !important;
 }
 
 .nd-conn-filters,

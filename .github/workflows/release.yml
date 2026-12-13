@@ -92,10 +92,16 @@ jobs:
           if [ -z "$TAG" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if [[ "$TAG" == v* ]]; then
-            echo "pkg_version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" =~ ^v([0-9]+(\.[0-9]+)*)-([0-9]+)$ ]]; then
+            echo "pkg_version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "pkg_release=${BASH_REMATCH[3]}" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG" == v* ]]; then
+            raw="${TAG#v}"
+            echo "pkg_version=${raw//-/_}" >> "$GITHUB_OUTPUT"
+            echo "pkg_release=" >> "$GITHUB_OUTPUT"
           else
             echo "pkg_version=" >> "$GITHUB_OUTPUT"
+            echo "pkg_release=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build package in OpenWrt SDK
@@ -105,6 +111,7 @@ jobs:
           docker run --rm \
             -e EXT="${{ matrix.ext }}" \
             -e PKG_VER="${{ steps.ver.outputs.pkg_version }}" \
+            -e PKG_REL="${{ steps.ver.outputs.pkg_release }}" \
             -v "${GITHUB_WORKSPACE}:/src:ro" \
             -v "${GITHUB_WORKSPACE}/dist:/out" \
             "${{ matrix.image }}" \
@@ -115,6 +122,9 @@ jobs:
               cp -r /src/Makefile /src/LICENSE /src/NOTICE /src/root /src/htdocs package/luci-app-netdash/
               if [ -n "$PKG_VER" ]; then
                 sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${PKG_VER}/" package/luci-app-netdash/Makefile
+              fi
+              if [ -n "$PKG_REL" ]; then
+                sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${PKG_REL}/" package/luci-app-netdash/Makefile
               fi
               make defconfig
               make package/luci-app-netdash/compile V=s

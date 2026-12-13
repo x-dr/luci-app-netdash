@@ -47,6 +47,15 @@ function has_mld_interfaces(glob_fn) {
 	return false;
 }
 
+function has_wireless_hardware(glob_fn) {
+	let g = glob_fn ?? fs.glob;
+	if (length(g('/sys/class/ieee80211/phy*') ?? []) > 0)
+		return true;
+	if (length(g('/sys/class/net/*/wireless') ?? []) > 0)
+		return true;
+	return false;
+}
+
 function freq_to_band(freq) {
 	let f = +(freq ?? 0);
 	if (f >= 5900)
@@ -325,14 +334,19 @@ function query_wireless(call_fn, cfg_mode, deps) {
 	let bin = (type(deps) == 'object' && exists(deps, 'iwinfo_bin')) ? deps.iwinfo_bin : find_iwinfo_bin();
 	let exec_fn = deps?.run_cmd ?? run_cmd;
 	let has_mld = (type(deps) == 'object' && exists(deps, 'has_mld')) ? !!deps.has_mld : has_mld_interfaces();
+	let no_ubus = !!(deps?.no_ubus);
 
-	let use_cli = (mode == 'cli');
+	let use_cli = (mode == 'cli') || no_ubus;
 	if (mode == 'auto' && has_mld && bin)
 		use_cli = true;
 
 	let devices = [];
-	if (use_cli && bin) {
-		devices = parse_cli_devices(exec_fn(bin + ' 2>/dev/null'));
+	if (use_cli) {
+		if (bin) {
+			let can_probe = (type(deps?.run_cmd) == 'function') || has_wireless_hardware(deps?.glob_fn);
+			if (can_probe)
+				devices = parse_cli_devices(exec_fn(bin + ' 2>/dev/null'));
+		}
 	} else {
 		let ubus_devs = call_fn('iwinfo', 'devices', {});
 		devices = type(ubus_devs?.devices) == 'array' ? ubus_devs.devices : [];
@@ -378,6 +392,7 @@ function query_wireless(call_fn, cfg_mode, deps) {
 
 export {
 	has_mld_interfaces,
+	has_wireless_hardware,
 	freq_to_band,
 	detect_wifi_gen,
 	format_wifi_encryption,

@@ -8,11 +8,27 @@ import { save_device } from '../../netdash/device_ops.uc';
 import { get_static_ip, save_static_ip } from '../../netdash/static_ip.uc';
 import { save_settings, export_config, import_config } from '../../netdash/settings.uc';
 
-let bus = connect();
+let bus = null;
+
+// Objects hosted by rpcd itself must NEVER be invoked synchronously via ubus
+// from inside an rpcd-mod-ucode handler, as rpcd runs a single-threaded uloop
+// and self-calls deadlock for the full ubus timeout (30s per call).
+const RPCD_SELF_OBJECTS = {
+	'iwinfo': true,
+	'luci-rpc': true,
+	'luci': true,
+	'uci': true,
+	'file': true,
+	'session': true,
+	'rc': true,
+	'netdash': true
+};
 
 function ubus_call(obj, method, args) {
+	if (RPCD_SELF_OBJECTS[obj])
+		return {};
 	if (!bus)
-		bus = connect();
+		bus = connect(null, 5);
 	if (!bus)
 		return {};
 	try {
@@ -21,7 +37,7 @@ function ubus_call(obj, method, args) {
 		try {
 			bus.disconnect();
 		} catch (err) {}
-		bus = connect();
+		bus = connect(null, 5);
 		if (!bus)
 			return {};
 		try {
@@ -32,11 +48,13 @@ function ubus_call(obj, method, args) {
 	}
 }
 
+const RPCD_OPTS = { in_rpcd: true };
+
 const methods = {
 	snapshot: {
 		args: { history: true },
 		call: function(request) {
-			return build_snapshot(request?.args ?? {}, ubus_call);
+			return build_snapshot(request?.args ?? {}, ubus_call, RPCD_OPTS);
 		}
 	},
 
@@ -59,7 +77,7 @@ const methods = {
 			view: ''
 		},
 		call: function(request) {
-			return query_connections(request?.args ?? {}, ubus_call);
+			return query_connections(request?.args ?? {}, ubus_call, RPCD_OPTS);
 		}
 	},
 
@@ -73,14 +91,14 @@ const methods = {
 	static_ip_get: {
 		args: { mac: '' },
 		call: function(request) {
-			return get_static_ip(request?.args ?? {}, ubus_call);
+			return get_static_ip(request?.args ?? {}, ubus_call, RPCD_OPTS);
 		}
 	},
 
 	static_ip_save: {
 		args: { mac: '', action: '', ip: '', name: '' },
 		call: function(request) {
-			return save_static_ip(request?.args ?? {}, ubus_call);
+			return save_static_ip(request?.args ?? {}, ubus_call, RPCD_OPTS);
 		}
 	},
 

@@ -8,7 +8,7 @@ var callSnapshot = rpc.declare({
 	object: 'netdash',
 	method: 'snapshot',
 	params: ['history'],
-	expect: {}
+	raise: true
 });
 
 var callPublicIpRefresh = rpc.declare({
@@ -21,7 +21,7 @@ var callConnections = rpc.declare({
 	object: 'netdash',
 	method: 'connections',
 	params: ['ip', 'proto', 'state', 'q', 'limit', 'group_by', 'scope', 'weight', 'view'],
-	expect: {}
+	raise: true
 });
 
 var callDeviceSave = rpc.declare({
@@ -78,7 +78,8 @@ function ensureStylesheet() {
 	var link = document.createElement('link');
 	link.id = id;
 	link.rel = 'stylesheet';
-	link.href = L.resource('netdash/netdash.css');
+	var baseHref = L.resource('netdash/netdash.css');
+	link.href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'ndv=1.0.0-2';
 	document.head.appendChild(link);
 }
 

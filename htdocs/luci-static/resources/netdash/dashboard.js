@@ -118,12 +118,20 @@ function mount(root, api) {
 	var bannerStatus = el('span', { 'class': 'nd-banner-strong', 'text': '正在连接…' });
 	var bannerClients = el('span', { 'class': 'nd-banner-item', 'text': '0 台在线客户端' });
 	var bannerUptime = el('span', { 'class': 'nd-banner-item', 'text': '已运行 —' });
+	var bannerRetryBtn = el('button', {
+		'type': 'button',
+		'class': 'nd-banner-retry',
+		'text': '立即重试',
+		'hidden': true,
+		'onclick': function() { poll(!lastSnap); }
+	});
 	var bannerEl = el('div', { 'class': 'nd-status-banner is-ok' }, [
 		el('span', { 'class': 'nd-banner-group' }, [bannerDot, bannerStatus]),
 		el('span', { 'class': 'nd-banner-sep', 'aria-hidden': 'true' }),
 		el('span', { 'class': 'nd-banner-group' }, [core.icon('devices', 14), bannerClients]),
 		el('span', { 'class': 'nd-banner-sep', 'aria-hidden': 'true' }),
-		el('span', { 'class': 'nd-banner-group' }, [core.icon('clock', 14), bannerUptime])
+		el('span', { 'class': 'nd-banner-group' }, [core.icon('clock', 14), bannerUptime]),
+		bannerRetryBtn
 	]);
 
 	// Top 4 KPI cards
@@ -157,7 +165,7 @@ function mount(root, api) {
 
 	var connCountEl = el('span', { 'class': 'nd-kpi-num', 'text': '—' });
 	var connMaxEl = el('span', { 'class': 'nd-kpi-sub', 'text': '' });
-	var connFillEl = el('div', { 'class': 'nd-progress-fill is-up' });
+	var connFillEl = el('div', { 'class': 'nd-progress-fill is-up', 'style': { width: '0%' } });
 	var connPctEl = el('span', { 'class': 'nd-kpi-pct', 'text': '0%' });
 	var connCard = el('article', {
 		'class': 'nd-kpi nd-kpi-clickable',
@@ -284,7 +292,7 @@ function mount(root, api) {
 	]);
 
 	var shell = el('div', { 'class': 'nd-shell' }, [
-		el('header', { 'class': 'nd-header' }, [
+		el('div', { 'class': 'nd-header' }, [
 			titleEl,
 			el('div', { 'class': 'nd-header-actions' }, [settingsBtn, rebootBtn])
 		]),
@@ -312,6 +320,39 @@ function mount(root, api) {
 		settingsModal.el
 	]);
 
+	var lastRadiosKey = '';
+	var lastPortsKey = '';
+
+	function renderInitialPlaceholders() {
+		netRowsEl.textContent = '';
+		['WAN IPv4', '公网 IPv4', '默认网关', '网关延迟', 'DNS 服务器', 'IPv6'].forEach(function(key) {
+			netRowsEl.appendChild(el('div', { 'class': 'nd-info-row' }, [
+				el('span', { 'class': 'nd-info-key', 'text': key }),
+				el('div', { 'class': 'nd-info-val' }, [el('span', { 'class': 'nd-info-muted', 'text': '—' })])
+			]));
+		});
+
+		hwBodyEl.textContent = '';
+		['CPU', '内存', '存储'].forEach(function(key, idx) {
+			hwBodyEl.appendChild(el('div', { 'class': 'nd-hw-row' }, [
+				el('span', { 'class': 'nd-hw-key', 'text': key }),
+				el('strong', { 'class': 'nd-hw-pct', 'text': '—' }),
+				idx === 0
+					? renderCpuSegments(0)
+					: el('div', { 'class': 'nd-progress nd-hw-bar' }, [
+						el('div', { 'class': 'nd-progress-fill is-up', 'style': { width: '0%' } })
+					]),
+				el('span', { 'class': 'nd-hw-meta', 'text': '—' })
+			]));
+		});
+	}
+
+	function isValidSnapshot(snap) {
+		return !!(snap && typeof snap === 'object' && !Array.isArray(snap) &&
+			(snap.version != null || snap.board != null || snap.wan != null || snap.uptime != null));
+	}
+
+	renderInitialPlaceholders();
 	root.textContent = '';
 	root.appendChild(shell);
 
@@ -557,6 +598,10 @@ function mount(root, api) {
 
 	function renderRadios(snap) {
 		var radios = (snap && snap.radios) || [];
+		var key = JSON.stringify(radios);
+		if (key === lastRadiosKey)
+			return;
+		lastRadiosKey = key;
 		if (!radios.length) {
 			wifiCard.hidden = true;
 			return;
@@ -588,6 +633,10 @@ function mount(root, api) {
 	function renderPorts(snap) {
 		var ethPorts = (snap && snap.ports) || [];
 		var usbPorts = (snap && snap.usb_ports) || [];
+		var key = JSON.stringify([ethPorts, usbPorts]);
+		if (key === lastPortsKey)
+			return;
+		lastPortsKey = key;
 		var total = ethPorts.length + usbPorts.length;
 		if (!total) {
 			portsCard.hidden = true;
@@ -637,9 +686,10 @@ function mount(root, api) {
 	}
 
 	function applySnapshot(snap) {
-		if (!snap || typeof snap !== 'object')
+		if (!isValidSnapshot(snap))
 			return;
 		lastSnap = snap;
+		bannerRetryBtn.hidden = true;
 
 		var settings = snap.settings || {};
 		var board = snap.board || {};
@@ -736,6 +786,14 @@ function mount(root, api) {
 		}, wait);
 	}
 
+	function showPollError() {
+		if (!lastSnap) {
+			bannerEl.className = 'nd-status-banner is-warn';
+			bannerStatus.textContent = '数据获取失败，正在自动重试…';
+			bannerRetryBtn.hidden = false;
+		}
+	}
+
 	function poll(includeHistory) {
 		if (destroyed || inFlight || typeof api.snapshot !== 'function')
 			return;
@@ -744,12 +802,18 @@ function mount(root, api) {
 			inFlight = false;
 			if (destroyed)
 				return;
-			applySnapshot(data);
-			scheduleNextPoll();
+			if (isValidSnapshot(data)) {
+				applySnapshot(data);
+				scheduleNextPoll();
+			} else {
+				showPollError();
+				scheduleNextPoll(Math.max(pollIntervalMs, 5000));
+			}
 		}, function() {
 			inFlight = false;
 			if (destroyed)
 				return;
+			showPollError();
 			scheduleNextPoll(Math.max(pollIntervalMs, 5000));
 		});
 	}
@@ -785,7 +849,7 @@ function mount(root, api) {
 	if (typeof window !== 'undefined')
 		window.addEventListener('pagehide', destroy, { once: true });
 
-	if (api.initialSnapshot) {
+	if (isValidSnapshot(api.initialSnapshot)) {
 		applySnapshot(api.initialSnapshot);
 		scheduleNextPoll();
 	} else {

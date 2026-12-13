@@ -6,6 +6,7 @@ import { cursor } from 'uci';
 import { canon_ip, is_valid_ipv4, is_public_ipv4, normalize_mac } from './iputil.uc';
 import { discover_wans, sample_wan_counters } from './wan.uc';
 import { query_wireless } from './wifi.uc';
+import { read_dhcp_leases, read_host_hints } from './hosts.uc';
 import { parse_cpu_stat, calc_cpu_percent } from './hardware.uc';
 import {
 	adaptive_conntrack_interval,
@@ -61,11 +62,11 @@ if (history_minutes > 60) history_minutes = 60;
 const history_seconds = history_minutes * 60;
 const max_samples = int(history_seconds / interval) + 2;
 
-let bus = connect();
+let bus = null;
 
 function ubus_call(obj, method, args) {
 	if (!bus)
-		bus = connect();
+		bus = connect(null, 5);
 	if (!bus)
 		return {};
 	try {
@@ -74,7 +75,7 @@ function ubus_call(obj, method, args) {
 		try {
 			bus.disconnect();
 		} catch (err) {}
-		bus = connect();
+		bus = connect(null, 5);
 		if (!bus)
 			return {};
 		try {
@@ -219,6 +220,12 @@ let prev_totals_mono = null;
 let last_device_poll_mono = -DEVICE_ROSTER_INTERVAL_NLBW;
 let lan_ip_to_mac = {};
 let lan_self_ips = {};
+let wifi_radios = [];
+let wifi_clients = {};
+let wifi_updated = null;
+let ct_conn_by_ip = {};
+let ct_has_hw_offload = false;
+let nlbw_cached_totals = null;
 
 // 7-day daily ledger
 let daily_init = load_daily_state(time());
@@ -357,24 +364,27 @@ function poll_known_clients(now_ts) {
 	for (let p in (lan['ipv6-prefix-assignment'] ?? []))
 		if (p?.['local-address']?.address) next_self[canon_ip(p['local-address'].address)] = true;
 	lan_self_ips = next_self;
+	let wifi_band = {};
+	let wifi_res = query_wireless(ubus_call, wifi_query_mode);
+	wifi_radios = wifi_res.radios ?? [];
+	wifi_clients = wifi_res.clients ?? {};
+	wifi_updated = now_ts;
+	for (let mac, sta in wifi_clients)
+		wifi_band[mac] = sta.band ?? '2.4 GHz';
+
 	if (!lan_dev)
 		return false;
 
-	let hints = ubus_call('luci-rpc', 'getHostHints');
-	let names = {};
-	for (let mac, v in hints) {
-		let nm = normalize_mac(mac);
-		if (nm)
-			names[nm] = v;
-	}
-
-	let wifi_band = {};
-	let wifi_res = query_wireless(ubus_call, wifi_query_mode);
-	for (let mac, sta in (wifi_res.clients ?? {}))
-		wifi_band[mac] = sta.band ?? '2.4 GHz';
+	let raw_neigh = run_command('ip neigh show 2>/dev/null');
+	let leases_res = read_dhcp_leases(cfg, ubus_call, { in_rpcd: true, now: now_ts });
+	let names = read_host_hints(cfg, ubus_call, {
+		in_rpcd: true,
+		leases_by_mac: leases_res.by_mac,
+		raw_neigh
+	});
 
 	let neigh_map = {};
-	for (let line in split(run_command('ip neigh show 2>/dev/null'), '\n')) {
+	for (let line in split(raw_neigh, '\n')) {
 		let m = match(line, /^([0-9a-fA-F:.]+)\s+dev\s+([A-Za-z0-9_.:-]+).*lladdr\s+([0-9a-fA-F:]{17}).*\s+(REACHABLE|STALE|DELAY|PROBE|PERMANENT)/);
 		if (!m || m[2] != lan_dev)
 			continue;
@@ -457,7 +467,7 @@ function poll_known_clients(now_ts) {
 		for (let ip in (v?.ipaddrs ?? [])) add_ip_map(ip, mac);
 		for (let ip6 in (v?.ip6addrs ?? [])) add_ip_map(ip6, mac);
 	}
-	for (let lease in (ubus_call('luci-rpc', 'getDHCPLeases').dhcp_leases ?? [])) {
+	for (let lease in (leases_res.dhcp_leases ?? [])) {
 		let lm = normalize_mac(lease?.macaddr);
 		if (lease?.ipaddr && lm)
 			add_ip_map(lease.ipaddr, lm);
@@ -494,6 +504,8 @@ function poll_conntrack_accounting(mono, now) {
 		warmup: is_warmup
 	});
 	ct_file.close();
+	ct_conn_by_ip = res.conn_by_ip ?? {};
+	ct_has_hw_offload = !!res.has_hw_offload;
 
 	let acct_now = trim(fs.readfile('/proc/sys/net/netfilter/nf_conntrack_acct') ?? '');
 	let ok = res.has_any_bytes || acct_now == '1';
@@ -633,7 +645,13 @@ function write_history(now, mono, primary_name) {
 		accounting_source,
 		device_interval: ct_live_ready ? ct_live_interval : (accounting_source == 'conntrack' ? DEVICE_ROSTER_INTERVAL_CT : DEVICE_ROSTER_INTERVAL_NLBW),
 		device_updated,
-		devices: exported_devices
+		devices: exported_devices,
+		radios: wifi_radios,
+		wireless: wifi_clients,
+		wireless_updated: wifi_updated,
+		conn_by_ip: ct_conn_by_ip,
+		has_hw_offload_flows: ct_has_hw_offload,
+		nlbw_totals: nlbw_available ? nlbw_cached_totals : null
 	};
 	if (fs.writefile(HISTORY_TMP, sprintf('%J', payload)))
 		fs.rename(HISTORY_TMP, HISTORY_PATH);
@@ -765,20 +783,31 @@ while (running) {
 	}
 
 	// 3. Per-device accounting & adaptive conntrack sampling
+	let polled_clients_this_tick = false;
+	let ensure_clients_polled = () => {
+		if (!polled_clients_this_tick) {
+			polled_clients_this_tick = true;
+			return poll_known_clients(now);
+		}
+		return false;
+	};
+
 	if (mono != null && (!nlbw_probe_done || (!nlbw_available && (mono - last_nlbw_check_mono) >= 300))) {
 		last_nlbw_check_mono = mono;
 		nlbw_probe_done = true;
 		if (!length(keys(lan_ip_to_mac)))
-			poll_known_clients(now);
+			ensure_clients_polled();
 		let probe = read_nlbw_totals();
 		if (probe != null) {
 			if (accounting_source != 'nlbwmon') {
 				prev_totals = probe;
 				prev_totals_mono = mono;
 			}
+			nlbw_cached_totals = probe;
 			nlbw_available = true;
 			accounting_source = 'nlbwmon';
 		} else {
+			nlbw_cached_totals = null;
 			nlbw_available = false;
 			if (poll_conntrack_accounting(mono, now)) {
 				accounting_source = 'conntrack';
@@ -793,7 +822,7 @@ while (running) {
 		ct_live_interval = ct_gap;
 		if ((mono - ct_last_poll_mono) >= ct_gap) {
 			if (!length(keys(lan_ip_to_mac)))
-				poll_known_clients(now);
+				ensure_clients_polled();
 			ct_last_poll_mono = mono;
 			if (poll_conntrack_accounting(mono, now) && !nlbw_available)
 				accounting_source = 'conntrack';
@@ -803,11 +832,14 @@ while (running) {
 	let eff_dev_interval = (accounting_source == 'conntrack') ? DEVICE_ROSTER_INTERVAL_CT : DEVICE_ROSTER_INTERVAL_NLBW;
 	if (mono != null && (mono - last_device_poll_mono) >= eff_dev_interval) {
 		last_device_poll_mono = mono;
-		let roster_changed = poll_known_clients(now);
+		let roster_changed = ensure_clients_polled();
 		let totals = null;
 		if (nlbw_available) {
 			totals = read_nlbw_totals();
-			if (totals == null) {
+			if (totals != null) {
+				nlbw_cached_totals = totals;
+			} else {
+				nlbw_cached_totals = null;
 				nlbw_available = false;
 				prev_totals = null;
 				prev_totals_mono = null;

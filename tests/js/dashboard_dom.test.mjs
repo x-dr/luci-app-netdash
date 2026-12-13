@@ -276,5 +276,45 @@ test('dashboard mounts 360V6 NSS snapshot, dual exit IPs, 6-row netinfo, interac
 	assert.equal(root.findOne(e => e.classList.contains('nd-filter-pills')).hidden, true);
 	assert.match(root.findOne(e => e.classList.contains('nd-status-banner')).textContent, /旁路由/);
 
+	// 9. Header must use <div> (not <header>) so LuCI Bootstrap global header CSS cannot hijack it
+	const ndHeader = root.findOne(e => e.classList.contains('nd-header'));
+	assert.equal(ndHeader.tagName, 'DIV');
+
+	inst.destroy();
+});
+
+test('dashboard renders 0% progress bar, placeholders, and error retry state when snapshot RPC fails', async () => {
+	const { body } = installFakeDom();
+	const dashboard = loadLuciModule('netdash.dashboard');
+	const root = document.createElement('div');
+	body.appendChild(root);
+
+	let attempts = 0;
+	const inst = dashboard.mount(root, {
+		// Simulate LuCI rpc.declare returning numeric ubus status code 7 (timeout)
+		initialSnapshot: 7,
+		snapshot: async () => {
+			attempts++;
+			throw new Error('RPC timeout');
+		}
+	});
+
+	// Connections bar starts at 0% width (not full-width block default)
+	const connFill = root.findOne(e => e.classList.contains('nd-kpi-clickable')).findOne(e => e.classList.contains('nd-progress-fill'));
+	assert.equal(connFill.style.width, '0%');
+
+	// Placeholders populate Internet Info (6 rows) and Router Status (3 rows) immediately
+	assert.equal(root.findAll(e => e.classList.contains('nd-info-row')).length, 6);
+	assert.equal(root.findAll(e => e.classList.contains('nd-hw-row')).length, 3);
+
+	await new Promise(r => setTimeout(r, 15));
+	assert.equal(attempts, 1);
+
+	const banner = root.findOne(e => e.classList.contains('nd-status-banner'));
+	assert.equal(banner.classList.contains('is-warn'), true);
+	assert.match(banner.textContent, /数据获取失败/);
+	const retryBtn = root.findOne(e => e.classList.contains('nd-banner-retry'));
+	assert.equal(retryBtn.hidden, false);
+
 	inst.destroy();
 });

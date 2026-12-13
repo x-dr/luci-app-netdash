@@ -3,6 +3,7 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import { is_valid_ipv4, ipv4_to_int, int_to_ipv4, normalize_mac } from './iputil.uc';
+import { read_dhcp_leases } from './hosts.uc';
 
 // In-place native /etc/config/dhcp static host binding read, assign, update, and unbind.
 
@@ -140,17 +141,17 @@ function get_static_ip(req, call_fn, opts) {
 	let dhcp_entry = find_dhcp_host(cfg, mac);
 
 	let lease = null;
-	if (call_fn) {
-		for (let item in (call_fn('luci-rpc', 'getDHCPLeases', {}).dhcp_leases ?? [])) {
-			if (normalize_mac(item?.macaddr) == mac) {
-				lease = {
-					ip: item.ipaddr ?? null,
-					hostname: item.hostname ?? null,
-					expires: item.expires ?? null
-				};
-				break;
-			}
-		}
+	let leases_res = read_dhcp_leases(cfg, call_fn, {
+		in_rpcd: !!opts?.in_rpcd,
+		lease_files: opts?.lease_files
+	});
+	let lmatch = leases_res.by_mac[mac];
+	if (lmatch) {
+		lease = {
+			ip: lmatch.ipaddr ?? null,
+			hostname: lmatch.hostname ?? null,
+			expires: lmatch.expires ?? null
+		};
 	}
 
 	let binding = {

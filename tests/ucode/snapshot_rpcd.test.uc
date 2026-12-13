@@ -218,7 +218,23 @@ let snap_nohist = build_snapshot(
 );
 assert_eq(snap_nohist.history, null, 'history omitted when history=false');
 
-// Verify rpcd plugin entry loads and exposes all declared methods
+// Verify rpcd plugin entry loads, exposes all declared methods, and NEVER calls
+// rpcd-hosted ubus objects (iwinfo / luci-rpc / luci / uci / file / session) that deadlock rpcd.
+let forbidden_rpcd_calls = [];
+let strict_rpcd_ubus = {};
+for (let k, v in mock_ubus_handlers)
+	strict_rpcd_ubus[k] = v;
+for (let pair in [
+	'iwinfo.devices', 'iwinfo.info', 'iwinfo.assoclist',
+	'luci-rpc.getHostHints', 'luci-rpc.getDHCPLeases'
+]) {
+	strict_rpcd_ubus[pair] = () => {
+		push(forbidden_rpcd_calls, pair);
+		return {};
+	};
+}
+__set_mock_ubus(strict_rpcd_ubus);
+
 let rpcd_mod = loadfile('root/usr/share/rpcd/ucode/netdash.uc')();
 assert(type(rpcd_mod?.netdash) == 'object', 'rpcd netdash object exported');
 for (let m in ['snapshot', 'public_ip_refresh', 'connections', 'device_save', 'static_ip_get', 'static_ip_save', 'settings_save', 'config_export', 'config_import']) {
@@ -227,6 +243,44 @@ for (let m in ['snapshot', 'public_ip_refresh', 'connections', 'device_save', 's
 let rpc_snap = rpcd_mod.netdash.snapshot.call({ args: { history: false } });
 assert_eq(rpc_snap.board.model, 'Qihoo 360V6', 'rpcd snapshot call succeeds');
 assert_eq(rpc_snap.stub, null, 'rpcd snapshot is no longer a stub');
+let rpc_conn = rpcd_mod.netdash.connections.call({ args: { view: 'graph' } });
+assert(type(rpc_conn.total) == 'int', 'rpcd connections call succeeds');
+let rpc_sip = rpcd_mod.netdash.static_ip_get.call({ args: { mac: 'aa:bb:cc:dd:ee:01' } });
+assert_eq(rpc_sip.ok, true, 'rpcd static_ip_get call succeeds');
+assert_eq(length(forbidden_rpcd_calls), 0, 'rpcd plugin must never invoke rpcd-hosted ubus objects (no deadlock)');
+
+// Verify snapshot fast path reuses collector-cached radios, wireless, and conn_by_ip
+let hist_cached = json(fs.readfile(HIST_FILE));
+hist_cached.radios = [{ device: 'phy1-ap0', ssid: 'Cached-5G', band: '5 GHz', channel: 36, htmode: 'HE80', encryption: 'WPA3', clients: 1 }];
+hist_cached.wireless = { 'aa:bb:cc:dd:ee:01': { device: 'phy1-ap0', ssid: 'Cached-5G', band: '5 GHz', signal: -48, wifi_gen: 'Wi-Fi 6' } };
+hist_cached.conn_by_ip = { '192.168.1.10': 42 };
+hist_cached.has_hw_offload_flows = true;
+fs.writefile(HIST_FILE, sprintf('%J', hist_cached));
+
+let iwinfo_called_cached = false;
+let cached_call = (obj, method, args) => {
+	if (obj == 'iwinfo' || obj == 'luci-rpc')
+		iwinfo_called_cached = true;
+	return call_fn(obj, method, args);
+};
+let snap_cached = build_snapshot(
+	{ history: false },
+	cached_call,
+	{
+		in_rpcd: true,
+		now: NOW,
+		cfg: cursor(),
+		history_path: HIST_FILE,
+		daily_ram_path: DAILY_FILE,
+		daily_flash_path: DAILY_FILE,
+		public_ip_path: PUBIP_FILE,
+		raw_neigh: '192.168.1.10 dev br-lan lladdr aa:bb:cc:dd:ee:01 REACHABLE\n'
+	}
+);
+assert_eq(iwinfo_called_cached, false, 'cached snapshot never calls iwinfo or luci-rpc');
+assert_eq(snap_cached.radios[0].ssid, 'Cached-5G', 'snapshot reuses cached radios');
+assert_eq(snap_cached.clients[0].conns, 42, 'snapshot reuses cached conn_by_ip');
+assert_eq(snap_cached.features.offload.hw_flows, true, 'snapshot reuses cached hw_offload flag');
 
 // Clean up temp files
 fs.unlink(HIST_FILE);

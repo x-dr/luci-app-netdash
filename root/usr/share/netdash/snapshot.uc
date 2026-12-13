@@ -12,6 +12,7 @@ import {
 } from './iputil.uc';
 import { discover_wans } from './wan.uc';
 import { query_wireless } from './wifi.uc';
+import { read_dhcp_leases, read_host_hints } from './hosts.uc';
 import {
 	clean_board_model,
 	parse_cpu_stat,
@@ -262,54 +263,83 @@ function build_snapshot(req, call_fn, opts) {
 	if (have_counters)
 		counters = { rx: sum_rx, tx: sum_tx };
 
-	// CPU / Memory / Storage
-	let cpu_stat = parse_cpu_stat(fs.readfile('/proc/stat'));
-	let cpu_freq_mhz = read_cpu_freq_mhz();
-	let storage = collect_storage(info);
-
-	// Wireless radios & stations
-	let wifi_query_mode = lc(trim('' + (cfg.get('netdash', 'main', 'wifi_query') ?? 'auto')));
-	let wifi_res = query_wireless(call_fn, wifi_query_mode);
-	let radios = wifi_res.radios ?? [];
-	let wireless = wifi_res.clients ?? {};
-
-	// Temperatures
-	let temperatures = collect_temperatures(radios);
-
-	// Conntrack counts & HW offload flow hint
-	let ct_scan = scan_conntrack_counts();
-	let conn_by_ip = ct_scan.conn_by_ip;
-	let features = collect_features(cfg, ct_scan.has_hw_offload_flows);
-
-	// Physical Ethernet & USB ports
-	let ports = collect_ports(cfg, wan_info.wans, lan, wan_info.role);
-	let usb_ports = collect_usb_ports();
-
-	// Read collector RAM ring buffer & 7-day ledger
+	// Validate collector RAM cache early so snapshot can reuse fresh wireless,
+	// conntrack, and nlbwmon telemetry without blocking rpcd's single-threaded loop.
 	let history_path = opts?.history_path ?? HISTORY_PATH;
 	let daily_ram_path = opts?.daily_ram_path ?? DAILY_RAM_PATH;
 	let daily_flash_path = opts?.daily_flash_path ?? DAILY_FLASH_PATH;
 	let public_ip_path = opts?.public_ip_path ?? PUBLIC_IP_PATH;
 
+	let cache = parse_json_safe(fs.readfile(history_path));
+	let cache_valid = false;
+	if (cache && type(cache) == 'object') {
+		let max_stale = (cache.interval ?? 3) * 10;
+		if (max_stale < 30)
+			max_stale = 30;
+		let sig_ok = cache.wan_sig != null ? (cache.wan_sig == wan_info.signature) : (cache.wan == iface);
+		if (sig_ok && (now - (cache.updated ?? 0)) <= max_stale)
+			cache_valid = true;
+	}
+
+	// CPU / Memory / Storage
+	let cpu_stat = parse_cpu_stat(fs.readfile('/proc/stat'));
+	let cpu_freq_mhz = read_cpu_freq_mhz();
+	let storage = collect_storage(info);
+
+	// Wireless radios & stations (prefer fresh collector cache; never call rpcd-hosted ubus iwinfo inside rpcd)
+	let wifi_query_mode = lc(trim('' + (cfg.get('netdash', 'main', 'wifi_query') ?? 'auto')));
+	let radios = [];
+	let wireless = {};
+	if (cache_valid && type(cache.radios) == 'array' && type(cache.wireless) == 'object') {
+		radios = cache.radios;
+		wireless = cache.wireless;
+	} else {
+		let wifi_res = query_wireless(call_fn, wifi_query_mode, opts?.in_rpcd ? { no_ubus: true } : null);
+		radios = wifi_res.radios ?? [];
+		wireless = wifi_res.clients ?? {};
+	}
+
+	// Temperatures
+	let temperatures = collect_temperatures(radios);
+
+	// Conntrack counts & HW offload flow hint (prefer fresh collector cache to avoid scanning thousands of lines in rpcd)
+	let conn_by_ip = {};
+	let has_hw_offload_flows = false;
+	if (cache_valid && type(cache.conn_by_ip) == 'object') {
+		conn_by_ip = cache.conn_by_ip;
+		has_hw_offload_flows = !!cache.has_hw_offload_flows;
+	} else {
+		let ct_scan = scan_conntrack_counts();
+		conn_by_ip = ct_scan.conn_by_ip;
+		has_hw_offload_flows = !!ct_scan.has_hw_offload_flows;
+	}
+	let features = collect_features(cfg, has_hw_offload_flows);
+
+	// Physical Ethernet & USB ports
+	let ports = collect_ports(cfg, wan_info.wans, lan, wan_info.role);
+	let usb_ports = collect_usb_ports();
+
+	// Read 7-day ledger
 	let daily_raw = parse_json_safe(fs.readfile(daily_ram_path)) ?? parse_json_safe(fs.readfile(daily_flash_path));
 	let known_map = (type(daily_raw?.known_clients) == 'object') ? daily_raw.known_clients : {};
 	let dv = build_daily_views(daily_raw, now);
 
-	// Host hints, DHCP leases, static hosts, custom devices
-	let raw_hints = call_fn('luci-rpc', 'getHostHints', {});
-	let names = {};
-	for (let mac, v in raw_hints) {
-		let nm = normalize_mac(mac);
-		if (nm)
-			names[nm] = v;
-	}
+	// Neighbors, DHCP leases, host hints, static hosts, custom devices (native readers; zero rpcd self-calls)
+	let lan_dev = lan?.l3_device ?? lan?.device ?? null;
+	let raw_neigh = (type(opts) == 'object' && exists(opts, 'raw_neigh')) ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
 
-	let dhcp_leases_map = {};
-	for (let lease in (call_fn('luci-rpc', 'getDHCPLeases', {}).dhcp_leases ?? [])) {
-		let lm = normalize_mac(lease?.macaddr);
-		if (lm)
-			dhcp_leases_map[lm] = lease;
-	}
+	let leases_res = read_dhcp_leases(cfg, call_fn, {
+		in_rpcd: !!opts?.in_rpcd,
+		now,
+		lease_files: opts?.lease_files
+	});
+	let dhcp_leases_map = leases_res.by_mac ?? {};
+
+	let names = read_host_hints(cfg, call_fn, {
+		in_rpcd: !!opts?.in_rpcd,
+		leases_by_mac: dhcp_leases_map,
+		raw_neigh
+	});
 
 	let static_hosts = {};
 	cfg.foreach('dhcp', 'host', (s) => {
@@ -339,8 +369,6 @@ function build_snapshot(req, call_fn, opts) {
 	});
 
 	// Neighbors & online client classification
-	let lan_dev = lan?.l3_device ?? lan?.device ?? null;
-	let raw_neigh = (type(opts) == 'object' && exists(opts, 'raw_neigh')) ? opts.raw_neigh : run_cmd('ip neigh show 2>/dev/null');
 	let neigh_clients = parse_neighbors(raw_neigh, lan_dev, names);
 
 	let online_map = {};
@@ -431,10 +459,13 @@ function build_snapshot(req, call_fn, opts) {
 		});
 	}
 
-	// Accounting totals (optional nlbwmon or built-in conntrack 7-day ledger)
+	// Accounting totals (prefer collector cache; never fork slow nlbw CLI synchronously inside rpcd)
 	let nlbw_totals = null;
-	if (fs.access('/usr/sbin/nlbw', 'x'))
+	if (cache_valid && cache.accounting_source == 'nlbwmon' && type(cache.nlbw_totals) == 'object') {
+		nlbw_totals = cache.nlbw_totals;
+	} else if (!opts?.in_rpcd && !(cache_valid && cache.accounting_source == 'conntrack') && fs.access('/usr/sbin/nlbw', 'x')) {
 		nlbw_totals = parse_nlbw_json(run_cmd('/usr/libexec/netdash-run accounting 2>/dev/null'));
+	}
 
 	let totals = nlbw_totals ?? {};
 	let accounting_period = '本期';
@@ -446,18 +477,6 @@ function build_snapshot(req, call_fn, opts) {
 			else if (iv == '1d')
 				accounting_period = '今日';
 		});
-	}
-
-	// Validate collector RAM cache
-	let cache = parse_json_safe(fs.readfile(history_path));
-	let cache_valid = false;
-	if (cache && type(cache) == 'object') {
-		let max_stale = (cache.interval ?? 3) * 10;
-		if (max_stale < 30)
-			max_stale = 30;
-		let sig_ok = cache.wan_sig != null ? (cache.wan_sig == wan_info.signature) : (cache.wan == iface);
-		if (sig_ok && (now - (cache.updated ?? 0)) <= max_stale)
-			cache_valid = true;
 	}
 
 	let cached_rates = null;

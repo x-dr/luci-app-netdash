@@ -212,7 +212,7 @@ function createClientsCard(opts) {
 	});
 
 	var bandBtns = {};
-	var bandStrip = el('div', { 'class': 'nd-filter-pills', 'role': 'group', 'aria-label': '接入方式筛选' }, [
+	var bandStrip = el('div', { 'class': 'nd-filter-pills', 'role': 'group', 'aria-label': '接入方式筛选', 'hidden': true }, [
 		['all', '全部'],
 		['wired', '有线'],
 		['5g', '5 GHz'],
@@ -224,6 +224,7 @@ function createClientsCard(opts) {
 			'type': 'button',
 			'class': 'nd-pill-btn' + (key === 'all' ? ' is-active' : ''),
 			'aria-pressed': key === 'all' ? 'true' : 'false',
+			'hidden': key === '6g',
 			'text': pair[1],
 			'onclick': function() { setBand(key); }
 		});
@@ -234,7 +235,11 @@ function createClientsCard(opts) {
 	var thDown = el('th', { 'scope': 'col', 'text': '下载' });
 	var thUp = el('th', { 'scope': 'col', 'text': '上传' });
 	var thTraffic = el('th', { 'scope': 'col', 'class': 'is-num', 'text': '今日流量' });
-	var tbodyEl = el('tbody');
+	var tbodyEl = el('tbody', {}, [
+		el('tr', { 'class': 'nd-empty-row' }, [
+			el('td', { 'colspan': '5', 'text': '正在加载客户端列表…' })
+		])
+	]);
 	var expandBtn = el('button', {
 		'type': 'button',
 		'class': 'nd-expand-btn',
