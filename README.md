@@ -2,6 +2,8 @@
 
 面向 **OpenWrt / ImmortalWrt / LibWrt（23.05 / 24.10 / 25.12+ ucode LuCI）** 的通用轻量级家庭网络仪表盘插件。
 
+> 本项目基于 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)（Apache-2.0）修改与重构而来：将其内置仪表盘剥离主题外壳、重构为独立通用的 `PKGARCH:=all` 单包应用，并新增境内外双出口 IP 卡片、QCA NSS 硬件加速识别、Fake-IP 流向标注等特性，同时移除 STUN 探测、壁纸与在线更新器以保持极致轻量。
+
 ## 核心特性
 
 - **单包一体化（`PKGARCH:=all`）**：纯 `ucode` + 原生 JS/CSS，无架构相关二进制依赖，打包体积 ~100 KB，同时原生支持 `apk`（25.12+）与 `opkg`（23.05 / 24.10）。
@@ -118,7 +120,13 @@ for t in tests/ucode/*.test.uc; do ucode -L "$PWD/tests/ucode/mocks" "$t"; done
 node --test tests/js/*.test.mjs
 ```
 
-## 设计文档与许可证
+## 项目来源、致谢与许可证
 
-- 完整架构、接口协议与里程碑设计见 [docs/luci-app-netdash-design.md](docs/luci-app-netdash-design.md)。
-- 本项目基于 [Apache-2.0](LICENSE) 开源，致谢与版权声明见 [NOTICE](NOTICE)。
+- **项目来源与致谢**：本项目基于开源项目 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)（Apache-2.0）修改开发，感谢原作者出色的仪表盘信息架构与交互设计。相比原项目，本项目主要做了以下改动：
+  - 将仪表盘从主题包彻底解耦为独立、主题无关的 LuCI 应用插件，原生适配 Bootstrap 浅色 / 深色模式；
+  - 拆分前后端模块化架构，合并为单个 `PKGARCH:=all` 轻量包，同时支持 OpenWrt 23.05/24.10（`opkg`）与 25.12+（`apk`）；
+  - 将「NAT 类型」卡片替换为「境内外双出口 IP」卡片（后端 B 站 → 腾讯境内探测 + 浏览器直查境外接口）；
+  - 增强高通 QCA NSS ECM 加速与 IPQ60xx `wcss` 热区识别、Fake-IP（`198.18.0.0/15`）连接标注；
+  - 移除 STUN 探测、壁纸管理、在线更新器等非核心功能，降低内存与闪存写入开销。
+- **设计文档**：完整架构、接口协议与里程碑设计见 [docs/luci-app-netdash-design.md](docs/luci-app-netdash-design.md)。
+- **许可证**：本项目继续遵循 [Apache-2.0](LICENSE) 开源，详见 [NOTICE](NOTICE)。
