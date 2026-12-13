@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Static and structural checks for luci-app-netdash."""
+
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+REQUIRED_FILES = [
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "Makefile",
+    "docs/luci-app-netdash-design.md",
+    "root/etc/config/netdash",
+    "root/etc/init.d/netdash-collector",
+    "root/etc/sysctl.d/99-netdash.conf",
+    "root/usr/libexec/netdash-run",
+    "root/usr/share/luci/menu.d/zzz-luci-app-netdash.json",
+    "root/usr/share/rpcd/acl.d/luci-app-netdash.json",
+    "root/usr/share/rpcd/ucode/netdash.uc",
+    "root/usr/share/netdash/collector.uc",
+    "root/usr/share/netdash/public_ip.uc",
+    "htdocs/luci-static/resources/view/netdash/overview.js",
+    "htdocs/luci-static/resources/netdash/netdash.css",
+]
+
+EXECUTABLE_FILES = [
+    "root/etc/init.d/netdash-collector",
+    "root/usr/libexec/netdash-run",
+]
+
+
+def fail(msg: str) -> None:
+    print(f"FAIL: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def check_required_files() -> None:
+    for rel in REQUIRED_FILES:
+        path = ROOT / rel
+        if not path.is_file():
+            fail(f"missing required file: {rel}")
+
+    for rel in EXECUTABLE_FILES:
+        mode = (ROOT / rel).stat().st_mode
+        if not (mode & stat.S_IXUSR):
+            fail(f"expected executable bit on {rel}")
+
+
+def check_makefile() -> None:
+    mk = (ROOT / "Makefile").read_text(encoding="utf-8")
+    for pattern in [
+        r"^PKG_NAME:=luci-app-netdash$",
+        r"^PKG_LICENSE:=Apache-2\.0$",
+        r"^PKGARCH:=all$",
+        r"^\$\(eval \$\(call BuildPackage,luci-app-netdash\)\)$",
+    ]:
+        if not re.search(pattern, mk, re.MULTILINE):
+            fail(f"Makefile missing expected directive matching {pattern}")
+
+
+def check_menu_and_acl() -> None:
+    menu_path = ROOT / "root/usr/share/luci/menu.d/zzz-luci-app-netdash.json"
+    acl_path = ROOT / "root/usr/share/rpcd/acl.d/luci-app-netdash.json"
+
+    menu = json.loads(menu_path.read_text(encoding="utf-8"))
+    acl = json.loads(acl_path.read_text(encoding="utf-8"))
+
+    if "admin/dashboard" not in menu:
+        fail("menu.d must define admin/dashboard")
+
+    entry = menu["admin/dashboard"]
+    view_path = entry.get("action", {}).get("path")
+    if not view_path:
+        fail("admin/dashboard missing action.path")
+
+    expected_js = ROOT / "htdocs/luci-static/resources/view" / f"{view_path}.js"
+    if not expected_js.is_file():
+        fail(f"menu view file not found: {expected_js.relative_to(ROOT)}")
+
+    for acl_name in entry.get("depends", {}).get("acl", []):
+        if acl_name not in acl:
+            fail(f"menu depends on ACL '{acl_name}' not defined in acl.d")
+
+
+def check_shell_scripts() -> None:
+    for rel in EXECUTABLE_FILES:
+        res = subprocess.run(
+            ["sh", "-n", str(ROOT / rel)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            fail(f"sh -n failed for {rel}: {res.stderr.strip()}")
+
+
+def check_js_files() -> None:
+    node = shutil.which("node")
+    if not node:
+        print("WARN: node not found, skipping JS syntax check")
+        return
+
+    for js_file in sorted((ROOT / "htdocs").rglob("*.js")):
+        src = js_file.read_text(encoding="utf-8")
+        # LuCI resource/view modules execute inside a function wrapper and use top-level `return`.
+        res = subprocess.run(
+            [node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'));"],
+            input=src,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            fail(f"JS syntax error in {js_file.relative_to(ROOT)}: {res.stderr.strip()}")
+
+
+def check_ucode_files() -> None:
+    ucode = shutil.which("ucode")
+    if not ucode:
+        print("INFO: ucode not installed locally; skipping ucode compile check")
+        return
+
+    for uc_file in sorted((ROOT / "root").rglob("*.uc")):
+        res = subprocess.run(
+            [ucode, "-c", str(uc_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            fail(f"ucode syntax error in {uc_file.relative_to(ROOT)}: {res.stderr.strip()}")
+
+
+def main() -> None:
+    check_required_files()
+    check_makefile()
+    check_menu_and_acl()
+    check_shell_scripts()
+    check_js_files()
+    check_ucode_files()
+    print("OK: luci-app-netdash package checks passed")
+
+
+if __name__ == "__main__":
+    main()

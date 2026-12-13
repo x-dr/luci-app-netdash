@@ -1,0 +1,21 @@
+{
+	"luci-app-netdash": {
+		"description": "Read NetDash dashboard telemetry and connection views",
+		"read": {
+			"ubus": {
+				"netdash": [ "snapshot", "connections", "static_ip_get", "config_export" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"netdash": [
+					"public_ip_refresh",
+					"device_save",
+					"static_ip_save",
+					"settings_save",
+					"config_import"
+				]
+			}
+		}
+	}
+}

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Bounded runtime helper for external or potentially slow commands.
+case "$1" in
+	public_ip)
+		limit=30
+		/usr/bin/ucode /usr/share/netdash/public_ip.uc &
+		;;
+	accounting)
+		limit=3
+		/usr/sbin/nlbw -c json &
+		;;
+	*)
+		exit 2
+		;;
+esac
+
+child=$!
+(sleep "$limit"; kill -TERM "$child" 2>/dev/null) >/dev/null 2>&1 &
+guard=$!
+trap 'kill -TERM "$child" "$guard" 2>/dev/null; exit 1' INT TERM
+wait "$child"
+status=$?
+kill -TERM "$guard" 2>/dev/null
+wait "$guard" 2>/dev/null
+exit "$status"
