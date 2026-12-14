@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, Settings, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModalDialog } from '@/components/ui/dialog';
@@ -23,6 +23,10 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
   const open = useNetdashStore((s) => s.settingsOpen);
   const setOpen = useNetdashStore((s) => s.setSettingsOpen);
   const pushToast = useNetdashStore((s) => s.pushToast);
+
+  const wanLabelId = useId();
+  const tempLayoutLabelId = useId();
+  const urlErrorId = useId();
 
   const settingsSave = useSettingsSaveMutation();
   const configExport = useConfigExportMutation();
@@ -146,6 +150,7 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
             <Input
               id="nd-set-title"
               maxLength={48}
+              autoComplete="off"
               placeholder={`${boardModel}（留空自动读取设备型号）`}
               value={brandTitle}
               onChange={(e) => setBrandTitle(e.target.value)}
@@ -154,29 +159,33 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-[var(--nd-ink-2)]">监控上联接口</span>
+              <label id={wanLabelId} className="text-[12.5px] font-medium text-[var(--nd-ink-2)]">
+                监控上联接口
+              </label>
               <SimpleSelect
                 value={wan}
                 onValueChange={setWan}
                 options={wanOptions}
-                ariaLabel="监控上联接口"
+                ariaLabelledBy={wanLabelId}
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-[var(--nd-ink-2)]">双温度排布方式</span>
+              <label id={tempLayoutLabelId} className="text-[12.5px] font-medium text-[var(--nd-ink-2)]">
+                双温度排布方式
+              </label>
               <SimpleSelect
                 value={tempLayout}
                 onValueChange={(v) => setTempLayout(v === 'stack' ? 'stack' : 'grid')}
                 options={TEMP_LAYOUT_OPTIONS}
-                ariaLabel="双温度排布方式"
+                ariaLabelledBy={tempLayoutLabelId}
               />
             </div>
           </div>
 
           <div className="flex flex-col gap-2.5 rounded-[12px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/55 p-3">
             <label className="flex items-start justify-between gap-3 cursor-pointer">
-              <div className="flex flex-col gap-0.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <strong className="text-[13px] font-semibold text-[var(--nd-ink)]">
                   境内公网 IP 自动刷新
                 </strong>
@@ -190,7 +199,7 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
             <div className="h-px bg-[var(--nd-border)]" />
 
             <label className="flex items-start justify-between gap-3 cursor-pointer">
-              <div className="flex flex-col gap-0.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <strong className="text-[13px] font-semibold text-[var(--nd-ink)]">
                   境外出口 IP 浏览器直查
                 </strong>
@@ -209,7 +218,12 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
             <Input
               id="nd-set-ovs-url"
               type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
               required
+              aria-invalid={urlError ? true : undefined}
+              aria-describedby={urlError ? urlErrorId : undefined}
               placeholder={DEFAULT_OVERSEAS_URL}
               value={overseasUrl}
               onChange={(e) => {
@@ -217,10 +231,14 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
                 if (urlError) setUrlError('');
               }}
             />
-            {urlError ? <span className="text-[11.5px] text-[var(--nd-danger)]">{urlError}</span> : null}
+            {urlError ? (
+              <span id={urlErrorId} role="alert" className="text-[11.5px] text-[var(--nd-danger)]">
+                {urlError}
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <Button type="button" variant="default" onClick={() => setOpen(false)}>
               取消
             </Button>
@@ -233,7 +251,7 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
         {/* Backup & Restore */}
         <section className="flex flex-col gap-2.5 border-t border-[var(--nd-border)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <h4 className="text-[13.5px] font-semibold text-[var(--nd-ink)]">配置备份与恢复</h4>
+            <h2 className="text-[13.5px] font-semibold text-[var(--nd-ink)]">配置备份与恢复</h2>
             <span className="text-[11.5px] text-[var(--nd-muted)]">含基础设置与全部自定义设备名/图标</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -261,6 +279,7 @@ export function SettingsModal({ snap }: { snap?: SnapshotResponse }) {
               ref={fileInputRef}
               type="file"
               accept=".json,application/json"
+              aria-label="选择要导入的配置 JSON 文件"
               className="sr-only"
               onChange={handleFileChange}
             />

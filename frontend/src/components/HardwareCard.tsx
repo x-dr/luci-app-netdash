@@ -12,7 +12,7 @@ function CpuSegments({ percent }: { percent: number | null }) {
     pct >= 85 ? 'bg-[var(--nd-danger)]' : pct >= 65 ? 'bg-[var(--nd-warn)]' : 'bg-[var(--nd-up)]';
 
   return (
-    <div className="grid flex-1 grid-cols-6 gap-1" aria-hidden="true">
+    <div className="grid w-full flex-1 grid-cols-6 gap-1" aria-hidden="true">
       {Array.from({ length: 6 }, (_, i) => (
         <span
           key={i}
@@ -22,6 +22,33 @@ function CpuSegments({ percent }: { percent: number | null }) {
           )}
         />
       ))}
+    </div>
+  );
+}
+
+function MetricRow({
+  label,
+  valueText,
+  metaText,
+  bar
+}: {
+  label: string;
+  valueText: string;
+  metaText: string;
+  bar: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 text-[13px] @[430px]/hw:grid @[430px]/hw:grid-cols-[42px_42px_minmax(72px,1fr)_auto] @[430px]/hw:items-center @[430px]/hw:gap-2.5">
+      <div className="flex items-center justify-between gap-2 @[430px]/hw:contents">
+        <div className="flex items-center gap-2 @[430px]/hw:contents">
+          <span className="text-[var(--nd-muted)]">{label}</span>
+          <strong className="font-semibold text-[var(--nd-ink)]">{valueText}</strong>
+        </div>
+        <span className="truncate text-right text-[12px] text-[var(--nd-muted)] @[430px]/hw:order-4">
+          {metaText}
+        </span>
+      </div>
+      <div className="w-full @[430px]/hw:order-3">{bar}</div>
     </div>
   );
 }
@@ -108,66 +135,63 @@ export function HardwareCard({
   ];
 
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="@container/hw flex h-full flex-col">
       <CardHeader>
         <CardTitle>
           <Cpu className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-          <h3>路由器状态</h3>
+          <h2>路由器状态</h2>
         </CardTitle>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-3">
         {/* CPU */}
-        <div className="grid grid-cols-[42px_40px_1fr_auto] items-center gap-2.5 text-[13px]">
-          <span className="text-[var(--nd-muted)]">CPU</span>
-          <strong className="font-semibold text-[var(--nd-ink)]">
-            {cpuPercent != null ? `${Math.round(cpuPercent)}%` : '—'}
-          </strong>
-          <CpuSegments percent={cpuPercent} />
-          <span className="text-right text-[12px] text-[var(--nd-muted)]">
-            {cpuMetaParts.join(' · ') || '—'}
-          </span>
-        </div>
+        <MetricRow
+          label="CPU"
+          valueText={cpuPercent != null ? `${Math.round(cpuPercent)}%` : '—'}
+          metaText={cpuMetaParts.join(' · ') || '—'}
+          bar={<CpuSegments percent={cpuPercent} />}
+        />
 
         {/* Memory */}
-        <div className="grid grid-cols-[42px_40px_1fr_auto] items-center gap-2.5 text-[13px]">
-          <span className="text-[var(--nd-muted)]">内存</span>
-          <strong className="font-semibold text-[var(--nd-ink)]">
-            {memPct != null ? `${memPct}%` : '—'}
-          </strong>
-          <div className="h-2 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]">
-            <div
-              className={cn('h-full rounded-full transition-all duration-300', memFill)}
-              style={{ width: `${memPct || 0}%` }}
-            />
-          </div>
-          <span className="text-right text-[12px] text-[var(--nd-muted)]">
-            {memTotal > 0 ? `${formatBytes(memUsed)} / ${formatBytes(memTotal)}` : '—'}
-          </span>
-        </div>
+        <MetricRow
+          label="内存"
+          valueText={memPct != null ? `${memPct}%` : '—'}
+          metaText={memTotal > 0 ? `${formatBytes(memUsed)} / ${formatBytes(memTotal)}` : '—'}
+          bar={
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]" aria-hidden="true">
+              <div
+                className={cn('h-full rounded-full transition-[width] duration-300', memFill)}
+                style={{ width: `${memPct || 0}%` }}
+              />
+            </div>
+          }
+        />
 
         {/* Storage */}
-        <div className="grid grid-cols-[42px_40px_1fr_auto] items-center gap-2.5 text-[13px]">
-          <span className="text-[var(--nd-muted)]">存储</span>
-          <strong className="font-semibold text-[var(--nd-ink)]">
-            {stPct != null ? `${stPct}%` : '—'}
-          </strong>
-          <div className="h-2 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]">
-            <div
-              className={cn('h-full rounded-full transition-all duration-300', stFill)}
-              style={{ width: `${stPct || 0}%` }}
-            />
-          </div>
-          <span className="text-right text-[12px] text-[var(--nd-muted)]">
-            {stTotal > 0 ? `剩余 ${formatBytes(stAvail)}` : '—'}
-          </span>
-        </div>
+        <MetricRow
+          label="存储"
+          valueText={stPct != null ? `${stPct}%` : '—'}
+          metaText={stTotal > 0 ? `剩余 ${formatBytes(stAvail)}` : '—'}
+          bar={
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]" aria-hidden="true">
+              <div
+                className={cn('h-full rounded-full transition-[width] duration-300', stFill)}
+                style={{ width: `${stPct || 0}%` }}
+              />
+            </div>
+          }
+        />
 
         {/* Temperatures */}
         {tempItems.length > 0 ? (
-          <div className="grid grid-cols-[42px_1fr] items-start gap-2.5 pt-0.5 text-[13px]">
-            <span className="pt-0.5 text-[var(--nd-muted)]">温度</span>
-            <div className={cn('grid gap-3', tempLayout === 'grid' ? 'grid-cols-2' : 'grid-cols-1')}>
+          <div className="flex flex-col gap-1.5 pt-0.5 text-[13px] @[430px]/hw:grid @[430px]/hw:grid-cols-[42px_1fr] @[430px]/hw:items-start @[430px]/hw:gap-2.5">
+            <span className="text-[var(--nd-muted)] @[430px]/hw:pt-0.5">温度</span>
+            <div
+              className={cn(
+                'grid gap-3',
+                tempLayout === 'grid' ? 'grid-cols-1 @[280px]/hw:grid-cols-2' : 'grid-cols-1'
+              )}
+            >
               {tempItems.map((item) => {
                 const tone = tempTone(item.value);
                 const barGradient =
@@ -193,9 +217,9 @@ export function HardwareCard({
                         {item.value.toFixed(1)}°C
                       </strong>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]" aria-hidden="true">
                       <div
-                        className={cn('h-full rounded-full transition-all duration-300', barGradient)}
+                        className={cn('h-full rounded-full transition-[width] duration-300', barGradient)}
                         style={{ width: `${tempPercent(item.value)}%` }}
                       />
                     </div>
@@ -206,14 +230,15 @@ export function HardwareCard({
           </div>
         ) : null}
 
-        {/* Features 3 tiles */}
+        {/* Features 3 tiles: 2+1 on compact phones (no truncation!) -> 3 cols >= 440px */}
         {snap ? (
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            {featTiles.map((ft) => (
+          <div className="grid grid-cols-1 gap-2 pt-1 @[280px]/hw:grid-cols-2 @[440px]/hw:grid-cols-3">
+            {featTiles.map((ft, idx) => (
               <div
                 key={ft.title}
                 className={cn(
-                  'flex flex-col gap-1 rounded-[10px] border px-2.5 py-2 text-left transition-colors',
+                  'flex min-w-0 flex-col gap-1 rounded-[10px] border px-2.5 py-2 text-left transition-colors',
+                  idx === 2 && '@[280px]/hw:col-span-2 @[440px]/hw:col-span-1',
                   ft.on
                     ? 'border-[var(--nd-ok-border)] bg-[var(--nd-ok-bg)]'
                     : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'
@@ -222,17 +247,20 @@ export function HardwareCard({
                 <span className="text-[11.5px] text-[var(--nd-muted)]">{ft.title}</span>
                 <span
                   className={cn(
-                    'flex items-center gap-1.5 text-[12px] font-semibold leading-snug',
+                    'flex min-w-0 items-center gap-1.5 text-[12px] font-semibold leading-snug',
                     ft.on ? 'text-[var(--nd-ok)]' : 'text-[var(--nd-ink-2)]'
                   )}
                 >
                   <i
+                    aria-hidden="true"
                     className={cn(
                       'h-1.5 w-1.5 shrink-0 rounded-full',
                       ft.on ? 'bg-[var(--nd-ok)]' : 'bg-[var(--nd-muted)]'
                     )}
                   />
-                  <span className="truncate">{ft.value}</span>
+                  <span className="truncate" title={ft.value}>
+                    {ft.value}
+                  </span>
                 </span>
               </div>
             ))}

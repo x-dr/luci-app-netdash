@@ -45,7 +45,7 @@ export function Sparkline({
       height={h}
       viewBox={`0 0 ${w} ${h}`}
       aria-hidden="true"
-      className={tone === 'down' ? 'shrink-0 text-[var(--nd-down)]' : 'shrink-0 text-[var(--nd-up)]'}
+      className={tone === 'down' ? 'nd-client-sparkline shrink-0 text-[var(--nd-down)]' : 'nd-client-sparkline shrink-0 text-[var(--nd-up)]'}
     >
       <path
         d={pathD}
@@ -102,10 +102,11 @@ export function TrafficChartCard({
     return () => ro.disconnect();
   }, []);
 
-  const W = Math.max(300, Math.round(measuredWidth || 640));
-  const H = 228;
-  const padL = 62;
-  const padR = 14;
+  const W = Math.max(260, Math.round(measuredWidth || 640));
+  const isCompact = W < 420;
+  const H = isCompact ? 198 : 228;
+  const padL = isCompact ? 56 : 62;
+  const padR = isCompact ? 8 : 14;
   const padT = 14;
   const padB = 26;
   const plotW = W - padL - padR;
@@ -140,7 +141,8 @@ export function TrafficChartCard({
         rxPts.push({ x, y: ry, sample: s });
         txPts.push({ x, y: ty, sample: s });
       }
-      const labelCount = Math.min(6, valid.length);
+      const targetLabels = W < 360 ? 3 : W < 480 ? 4 : 6;
+      const labelCount = Math.min(targetLabels, valid.length);
       for (let li = 0; li < labelCount; li++) {
         const fracL = labelCount === 1 ? 0 : li / (labelCount - 1);
         xLabels.push({
@@ -157,7 +159,7 @@ export function TrafficChartCard({
     const txArea = buildAreaPath(txLine, txPts, baseY);
 
     return { yMaxBytes, rxPts, txPts, xLabels, rxLine, txLine, rxArea, txArea };
-  }, [history, W, plotW, plotH, baseY]);
+  }, [history, W, padL, plotW, plotH, baseY]);
 
   // Bar data for today (24h) or 7d
   const barChart = useMemo(() => {
@@ -208,12 +210,12 @@ export function TrafficChartCard({
     return { buckets, labels, highlightIndex, ariaLabel, yMax, count, slotW, barW, gap };
   }, [mode, trafficStats, plotW]);
 
-  const handleRealtimeMove = (ev: React.PointerEvent<SVGRectElement>) => {
+  const inspectRealtimeAtClientX = (clientX: number) => {
     const svg = svgRef.current;
     if (!svg || realtime.rxPts.length < 2) return;
     const rect = svg.getBoundingClientRect();
     if (!rect.width) return;
-    const svgX = ((ev.clientX - rect.left) / rect.width) * W;
+    const svgX = ((clientX - rect.left) / rect.width) * W;
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let k = 0; k < realtime.rxPts.length; k++) {
@@ -241,10 +243,10 @@ export function TrafficChartCard({
       <CardHeader>
         <CardTitle>
           <BarChart3 className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-          <h3>实时流量</h3>
+          <h2>实时流量</h2>
         </CardTitle>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex items-center gap-3 text-[12px] text-[var(--nd-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <i className="h-0.5 w-3 rounded-full bg-[var(--nd-down)]" aria-hidden="true" />
@@ -279,7 +281,7 @@ export function TrafficChartCard({
                 <BaseTabs.Tab
                   key={k}
                   value={k}
-                  className="rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] transition-colors outline-none cursor-pointer hover:text-[var(--nd-ink)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
+                  className="min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] transition-[background-color,color,box-shadow] outline-none cursor-pointer hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
                 >
                   {lbl}
                 </BaseTabs.Tab>
@@ -299,7 +301,8 @@ export function TrafficChartCard({
               height={H}
               role="img"
               aria-label="近 15 分钟实时下载与上传速率曲线"
-              className="block h-[228px] w-full select-none"
+              style={{ height: H }}
+              className="block w-full select-none touch-pan-y"
             >
               <defs>
                 <linearGradient id={`${uid}-down`} x1="0" y1="0" x2="0" y2="1">
@@ -327,11 +330,11 @@ export function TrafficChartCard({
                       strokeDasharray={g === 0 ? undefined : '3 3'}
                     />
                     <text
-                      x={padL - 8}
+                      x={padL - 6}
                       y={(gy + 3.5).toFixed(1)}
                       textAnchor="end"
                       fill="var(--nd-muted)"
-                      fontSize="11"
+                      fontSize={isCompact ? '10' : '11'}
                     >
                       {frac === 0
                         ? `0 ${rateParts(realtime.yMaxBytes).unit || 'bps'}`
@@ -349,7 +352,7 @@ export function TrafficChartCard({
                     y={H - 6}
                     textAnchor={xl.anchor}
                     fill="var(--nd-muted)"
-                    fontSize="11"
+                    fontSize={isCompact ? '10.5' : '11'}
                   >
                     {xl.text}
                   </text>
@@ -430,7 +433,8 @@ export function TrafficChartCard({
                   height={plotH}
                   fill="transparent"
                   className="cursor-crosshair"
-                  onPointerMove={handleRealtimeMove}
+                  onPointerDown={(ev) => inspectRealtimeAtClientX(ev.clientX)}
+                  onPointerMove={(ev) => inspectRealtimeAtClientX(ev.clientX)}
                   onPointerLeave={() => setTip(null)}
                 />
               ) : null}
@@ -442,7 +446,9 @@ export function TrafficChartCard({
               height={H}
               role="img"
               aria-label={barChart.ariaLabel}
-              className="block h-[228px] w-full select-none"
+              style={{ height: H }}
+              className="block w-full select-none touch-pan-y"
+              onPointerLeave={() => setTip(null)}
             >
               {[0, 1, 2, 3, 4].map((g) => {
                 const frac = g / 4;
@@ -458,11 +464,11 @@ export function TrafficChartCard({
                       strokeDasharray={g === 0 ? undefined : '3 3'}
                     />
                     <text
-                      x={padL - 8}
+                      x={padL - 6}
                       y={(gy + 3.5).toFixed(1)}
                       textAnchor="end"
                       fill="var(--nd-muted)"
-                      fontSize="11"
+                      fontSize={isCompact ? '10' : '11'}
                     >
                       {g === 0 ? '0' : formatBytes(barChart.yMax * frac)}
                     </text>
@@ -478,21 +484,26 @@ export function TrafficChartCard({
                 const txH = tx > 0 ? Math.max(2, (tx / barChart.yMax) * plotH) : 0;
                 const isCur = i === barChart.highlightIndex;
                 const lbl = barChart.labels[i] || { short: '', full: '' };
-                const showTick = barChart.count <= 8 || i % 4 === 0 || i === barChart.count - 1;
+                const step = W < 440 ? 6 : 4;
+                const showTick =
+                  barChart.count <= 8 ||
+                  (i % step === 0 && i <= barChart.count - step / 2) ||
+                  i === barChart.count - 1;
+
+                const showBarTip = () =>
+                  setTip({
+                    xPct: (cx / W) * 100,
+                    title: lbl.full || lbl.short,
+                    rxText: formatBytes(rx),
+                    txText: formatBytes(tx)
+                  });
 
                 return (
                   <g
                     key={i}
                     className="cursor-pointer"
-                    onPointerEnter={() =>
-                      setTip({
-                        xPct: (cx / W) * 100,
-                        title: lbl.full || lbl.short,
-                        rxText: formatBytes(rx),
-                        txText: formatBytes(tx)
-                      })
-                    }
-                    onPointerLeave={() => setTip(null)}
+                    onPointerEnter={showBarTip}
+                    onClick={showBarTip}
                   >
                     <rect
                       x={(cx - barChart.slotW / 2).toFixed(1)}
@@ -527,10 +538,12 @@ export function TrafficChartCard({
                       <text
                         x={cx.toFixed(1)}
                         y={H - 6}
-                        textAnchor="middle"
+                        textAnchor={
+                          i === 0 ? 'start' : i === barChart.count - 1 ? 'end' : 'middle'
+                        }
                         fill={isCur ? 'var(--nd-ink)' : 'var(--nd-muted)'}
                         fontWeight={isCur ? 600 : 400}
-                        fontSize="11"
+                        fontSize={isCompact ? '10' : '11'}
                       >
                         {lbl.short}
                       </text>
@@ -545,15 +558,15 @@ export function TrafficChartCard({
         {tip ? (
           <div
             aria-hidden="true"
-            style={{ left: `${Math.max(14, Math.min(86, tip.xPct))}%` }}
+            style={{ left: `${Math.max(20, Math.min(80, tip.xPct))}%` }}
             className="pointer-events-none absolute top-2 z-20 -translate-x-1/2 rounded-[10px] border border-[var(--nd-border-strong)] bg-[var(--nd-card)]/96 px-3 py-2 text-[12px] shadow-[var(--nd-shadow-lg)] backdrop-blur-xs"
           >
-            <div className="mb-1 font-semibold text-[var(--nd-ink)]">{tip.title}</div>
-            <div className="flex items-center justify-between gap-4 text-[var(--nd-down)]">
+            <div className="mb-1 whitespace-nowrap font-semibold text-[var(--nd-ink)]">{tip.title}</div>
+            <div className="flex items-center justify-between gap-4 whitespace-nowrap text-[var(--nd-down)]">
               <span>下载</span>
               <strong className="font-mono">{tip.rxText}</strong>
             </div>
-            <div className="flex items-center justify-between gap-4 text-[var(--nd-up)]">
+            <div className="flex items-center justify-between gap-4 whitespace-nowrap text-[var(--nd-up)]">
               <span>上传</span>
               <strong className="font-mono">{tip.txText}</strong>
             </div>

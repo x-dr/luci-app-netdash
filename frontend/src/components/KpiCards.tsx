@@ -80,10 +80,10 @@ function ExitIpCard({ snap }: { snap?: SnapshotResponse }) {
   }
 
   return (
-    <article className="flex flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-4 shadow-[var(--nd-shadow)]">
+    <article className="col-span-2 flex flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-3.5 shadow-[var(--nd-shadow)] @[480px]/shell:p-4 @[600px]/shell:col-span-1">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--nd-muted)]">
-          <Globe className="h-4 w-4" aria-hidden="true" />
+          <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>出口 IP</span>
         </div>
         <button
@@ -91,64 +91,72 @@ function ExitIpCard({ snap }: { snap?: SnapshotResponse }) {
           onClick={handleRefreshAll}
           aria-label="刷新境内外出口 IP"
           title="同时刷新境内与境外出口 IP"
-          className="inline-flex h-6 items-center gap-1 rounded-[7px] border border-[var(--nd-border)] bg-[var(--nd-surface)] px-2 text-[11.5px] font-medium text-[var(--nd-ink-2)] transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nd-up)]/40 cursor-pointer"
+          className="nd-hit-expand inline-flex min-h-7 items-center gap-1 rounded-[7px] border border-[var(--nd-border)] bg-[var(--nd-surface)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--nd-ink-2)] transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer"
         >
-          <RefreshCw className={cn('h-3 w-3', spinning && 'animate-spin')} aria-hidden="true" />
+          <RefreshCw className={cn('h-3 w-3 shrink-0', spinning && 'animate-spin')} aria-hidden="true" />
           <span>刷新</span>
         </button>
       </div>
 
       <div className="mt-2.5 flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 min-w-0" data-kind="domestic">
+        <div className="flex min-w-0 items-center gap-2" data-kind="domestic">
           <span className="w-8 shrink-0 rounded-[5px] bg-[var(--nd-surface)] px-1 py-0.5 text-center text-[11px] font-semibold text-[var(--nd-muted)]">
             境内
           </span>
-          <button
-            type="button"
-            onClick={() => handleCopyIp('境内', domIp)}
-            title={domTitle}
-            aria-label="复制境内出口 IP"
-            className={cn(
-              'min-w-0 truncate rounded-[5px] px-1 py-0.5 text-left font-mono text-[13px] font-semibold transition-colors',
-              domIp
-                ? 'text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer'
-                : 'text-[var(--nd-muted)] cursor-default'
-            )}
-          >
-            {domText}
-          </button>
+          {domIp ? (
+            <button
+              type="button"
+              onClick={() => handleCopyIp('境内', domIp)}
+              title={domTitle}
+              aria-label={`复制境内出口 IP ${domText}`}
+              className="min-w-0 truncate rounded-[5px] px-1 py-0.5 text-left font-mono text-[13px] font-semibold text-[var(--nd-ink)] transition-colors hover:bg-[var(--nd-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer"
+            >
+              {domText}
+            </button>
+          ) : (
+            <span
+              title={domTitle}
+              className="min-w-0 truncate px-1 py-0.5 font-mono text-[13px] font-semibold text-[var(--nd-muted)]"
+            >
+              {domText}
+            </span>
+          )}
           {domTag ? (
             <span
               title={domTag}
-              className="ml-auto max-w-[104px] shrink-0 truncate rounded-full bg-[var(--nd-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--nd-muted)]"
+              className="ml-auto max-w-[42%] shrink-0 truncate rounded-full bg-[var(--nd-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--nd-muted)]"
             >
               {domTag}
             </span>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2 min-w-0" data-kind="overseas">
+        <div className="flex min-w-0 items-center gap-2" data-kind="overseas">
           <span className="w-8 shrink-0 rounded-[5px] bg-[var(--nd-surface)] px-1 py-0.5 text-center text-[11px] font-semibold text-[var(--nd-muted)]">
             境外
           </span>
-          <button
-            type="button"
-            onClick={() => handleCopyIp('境外', ovsIp)}
-            title={ovsTitle}
-            aria-label="复制境外出口 IP"
-            className={cn(
-              'min-w-0 truncate rounded-[5px] px-1 py-0.5 text-left font-mono text-[13px] font-semibold transition-colors',
-              ovsIp
-                ? 'text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer'
-                : 'text-[var(--nd-muted)] cursor-default'
-            )}
-          >
-            {ovsText}
-          </button>
+          {ovsIp ? (
+            <button
+              type="button"
+              onClick={() => handleCopyIp('境外', ovsIp)}
+              title={ovsTitle}
+              aria-label={`复制境外出口 IP ${ovsText}`}
+              className="min-w-0 truncate rounded-[5px] px-1 py-0.5 text-left font-mono text-[13px] font-semibold text-[var(--nd-ink)] transition-colors hover:bg-[var(--nd-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer"
+            >
+              {ovsText}
+            </button>
+          ) : (
+            <span
+              title={ovsTitle}
+              className="min-w-0 truncate px-1 py-0.5 font-mono text-[13px] font-semibold text-[var(--nd-muted)]"
+            >
+              {ovsText}
+            </span>
+          )}
           {ovsTag ? (
             <span
               title={ovsData?.detail || ovsTag}
-              className="ml-auto max-w-[104px] shrink-0 truncate rounded-full bg-[var(--nd-up)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--nd-up)]"
+              className="ml-auto max-w-[42%] shrink-0 truncate rounded-full bg-[var(--nd-up-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--nd-up)]"
             >
               {ovsTag}
             </span>
@@ -186,67 +194,59 @@ export function KpiCards({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 @[480px]/shell:gap-3.5 @[1060px]/shell:grid-cols-4">
       {/* Download */}
-      <article className="flex flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-4 shadow-[var(--nd-shadow)]">
+      <article className="flex min-w-0 flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-3.5 shadow-[var(--nd-shadow)] @[480px]/shell:p-4">
         <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--nd-muted)]">
-          <ArrowDown className="h-4 w-4 text-[var(--nd-down)]" aria-hidden="true" />
-          <span>下载速率</span>
+          <ArrowDown className="h-4 w-4 shrink-0 text-[var(--nd-down)]" aria-hidden="true" />
+          <span className="truncate">下载速率</span>
         </div>
-        <div className="mt-2 flex items-baseline gap-1.5">
-          <span className="text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--nd-down)]">
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <span className="text-[clamp(1.375rem,1.1rem+1.6vw,1.75rem)] font-bold leading-none tracking-[-0.03em] text-[var(--nd-down)]">
             {downP.num}
           </span>
           {downP.unit ? (
-            <span className="text-[13px] font-semibold text-[var(--nd-muted)]">{downP.unit}</span>
+            <span className="text-[12.5px] font-semibold text-[var(--nd-muted)]">{downP.unit}</span>
           ) : null}
         </div>
-        <div className="mt-2 text-[12px] text-[var(--nd-muted)]">{primaryMeta.rxNote}</div>
+        <div className="mt-2 truncate text-[12px] text-[var(--nd-muted)]">{primaryMeta.rxNote}</div>
       </article>
 
       {/* Upload */}
-      <article className="flex flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-4 shadow-[var(--nd-shadow)]">
+      <article className="flex min-w-0 flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-3.5 shadow-[var(--nd-shadow)] @[480px]/shell:p-4">
         <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--nd-muted)]">
-          <ArrowUp className="h-4 w-4 text-[var(--nd-up)]" aria-hidden="true" />
-          <span>上传速率</span>
+          <ArrowUp className="h-4 w-4 shrink-0 text-[var(--nd-up)]" aria-hidden="true" />
+          <span className="truncate">上传速率</span>
         </div>
-        <div className="mt-2 flex items-baseline gap-1.5">
-          <span className="text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--nd-up)]">
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <span className="text-[clamp(1.375rem,1.1rem+1.6vw,1.75rem)] font-bold leading-none tracking-[-0.03em] text-[var(--nd-up)]">
             {upP.num}
           </span>
           {upP.unit ? (
-            <span className="text-[13px] font-semibold text-[var(--nd-muted)]">{upP.unit}</span>
+            <span className="text-[12.5px] font-semibold text-[var(--nd-muted)]">{upP.unit}</span>
           ) : null}
         </div>
-        <div className="mt-2 text-[12px] text-[var(--nd-muted)]">{primaryMeta.txNote}</div>
+        <div className="mt-2 truncate text-[12px] text-[var(--nd-muted)]">{primaryMeta.txNote}</div>
       </article>
 
-      {/* Connections */}
-      <article
-        role="button"
-        tabIndex={0}
-        aria-label="查看实时连接明细"
+      {/* Connections — native button so visible text matches accessible name */}
+      <button
+        type="button"
         onClick={openConnections}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            openConnections();
-          }
-        }}
-        className="group flex flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-4 shadow-[var(--nd-shadow)] transition-all hover:border-[var(--nd-border-strong)] hover:bg-[var(--nd-surface)]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nd-up)]/40 cursor-pointer"
+        className="group col-span-2 flex min-w-0 flex-col justify-between rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-3.5 text-left shadow-[var(--nd-shadow)] transition-[background-color,border-color] hover:border-[var(--nd-border-strong)] hover:bg-[var(--nd-surface)]/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer @[480px]/shell:p-4 @[600px]/shell:col-span-1"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--nd-muted)]">
-            <Link2 className="h-4 w-4" aria-hidden="true" />
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--nd-muted)]">
+            <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>连接数</span>
-          </div>
-          <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[var(--nd-up)] group-hover:translate-x-0.5 transition-transform">
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[var(--nd-up)] transition-transform group-hover:translate-x-0.5">
             查看明细
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </span>
         </div>
-        <div className="mt-2 flex items-baseline gap-1.5">
-          <span className="text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--nd-ink)]">
+        <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
+          <span className="text-[clamp(1.375rem,1.1rem+1.6vw,1.75rem)] font-bold leading-none tracking-[-0.03em] text-[var(--nd-ink)]">
             {cCount != null ? cCount.toLocaleString() : '—'}
           </span>
           {cMax != null ? (
@@ -255,10 +255,10 @@ export function KpiCards({
             </span>
           ) : null}
         </div>
-        <div className="mt-2.5 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]">
+        <div className="mt-2.5 flex w-full items-center gap-2">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--nd-surface-hover)]" aria-hidden="true">
             <div
-              className={cn('h-full rounded-full transition-all duration-300', connTone)}
+              className={cn('h-full rounded-full transition-[width] duration-300', connTone)}
               style={{ width: `${cCount && cCount > 0 ? Math.max(2, cPct) : 0}%` }}
             />
           </div>
@@ -266,7 +266,7 @@ export function KpiCards({
             {cPct < 10 ? cPct.toFixed(1) : Math.round(cPct)}%
           </span>
         </div>
-      </article>
+      </button>
 
       {/* Dual Exit IP */}
       <ExitIpCard snap={snap} />

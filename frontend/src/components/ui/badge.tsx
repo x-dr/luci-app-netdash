@@ -13,8 +13,8 @@ const badgeVariants = cva(
         warn: 'bg-[var(--nd-warn-bg)] text-[var(--nd-warn)] border-[var(--nd-warn-border)]',
         danger: 'bg-[var(--nd-danger-bg)] text-[var(--nd-danger)] border-[var(--nd-danger-border)]',
         fakeip: 'bg-[var(--nd-fakeip-bg)] text-[var(--nd-fakeip)] border-[var(--nd-fakeip-border)]',
-        up: 'bg-sky-500/10 text-[var(--nd-up)] border-sky-500/25',
-        down: 'bg-orange-500/10 text-[var(--nd-down)] border-orange-500/25'
+        up: 'bg-[var(--nd-up-bg)] text-[var(--nd-up)] border-[var(--nd-up-border)]',
+        down: 'bg-[var(--nd-down-bg)] text-[var(--nd-down)] border-[var(--nd-down-border)]'
       }
     },
     defaultVariants: {

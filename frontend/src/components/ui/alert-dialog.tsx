@@ -1,6 +1,6 @@
-import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
+import { useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { usePortalContainer } from '@/hooks/useNetdashApi';
+import { closeDialogWithFallback, supportsTopLayerExit } from '@/components/ui/dialog';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -23,31 +23,104 @@ export function ConfirmDialog({
   busy = false,
   onConfirm
 }: ConfirmDialogProps) {
-  const portalContainer = usePortalContainer();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open) {
+      dialog.removeAttribute('data-closing');
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          try {
+            dialog.showModal();
+          } catch {
+            dialog.setAttribute('open', '');
+          }
+        } else {
+          dialog.setAttribute('open', '');
+        }
+        cancelBtnRef.current?.focus();
+      }
+    } else if (dialog.open) {
+      void closeDialogWithFallback(dialog);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      dialog.returnValue = '';
+      dialog.removeAttribute('data-closing');
+      onOpenChangeRef.current(false);
+    };
+
+    const handleCancel = (ev: Event) => {
+      if (!supportsTopLayerExit()) {
+        ev.preventDefault();
+        void closeDialogWithFallback(dialog);
+      }
+    };
+
+    dialog.addEventListener('close', handleClose);
+    dialog.addEventListener('cancel', handleCancel);
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      dialog.removeEventListener('cancel', handleCancel);
+    };
+  }, []);
+
+  const handleCloseClick = () => {
+    const dialog = dialogRef.current;
+    if (dialog && dialog.open) {
+      void closeDialogWithFallback(dialog);
+    } else {
+      onOpenChange(false);
+    }
+  };
 
   return (
-    <BaseAlertDialog.Root open={open} onOpenChange={onOpenChange}>
-      <BaseAlertDialog.Portal container={portalContainer}>
-        <BaseAlertDialog.Backdrop className="fixed inset-0 z-50 bg-[var(--nd-backdrop)] backdrop-blur-[2px] overscroll-contain transition-opacity duration-150 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
-        <BaseAlertDialog.Viewport className="fixed inset-0 z-60 flex items-center justify-center p-4 overscroll-contain">
-          <BaseAlertDialog.Popup className="w-full max-w-[400px] rounded-[16px] border border-[var(--nd-border-strong)] bg-[var(--nd-card)] p-5 text-[var(--nd-ink)] shadow-[var(--nd-shadow-lg)] outline-none transition-all duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0">
-            <BaseAlertDialog.Title className="text-[16px] font-semibold text-[var(--nd-ink)]">
-              {title}
-            </BaseAlertDialog.Title>
-            <BaseAlertDialog.Description className="mt-2 text-[13.5px] leading-relaxed text-[var(--nd-ink-2)]">
-              {description}
-            </BaseAlertDialog.Description>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <Button variant="default" size="sm" autoFocus onClick={() => onOpenChange(false)}>
-                {cancelLabel}
-              </Button>
-              <Button variant="destructiveSolid" size="sm" disabled={busy} onClick={onConfirm}>
-                {confirmLabel}
-              </Button>
-            </div>
-          </BaseAlertDialog.Popup>
-        </BaseAlertDialog.Viewport>
-      </BaseAlertDialog.Portal>
-    </BaseAlertDialog.Root>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      aria-describedby={descId}
+      data-variant="confirm"
+      {...({ closedby: 'closerequest' } as Record<string, string>)}
+      className="nd-dialog nd-dialog-confirm border-[var(--nd-border-strong)] bg-[var(--nd-card)] text-[var(--nd-ink)] shadow-[var(--nd-shadow-lg)] outline-none"
+    >
+      {open ? (
+        <div className="flex flex-col p-5">
+          <h1 id={titleId} className="text-[16px] font-semibold leading-snug text-[var(--nd-ink)]">
+            {title}
+          </h1>
+          <p id={descId} className="mt-2 text-[13.5px] leading-relaxed text-[var(--nd-ink-2)]">
+            {description}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+            <Button
+              ref={cancelBtnRef}
+              variant="default"
+              size="sm"
+              autoFocus
+              onClick={handleCloseClick}
+            >
+              {cancelLabel}
+            </Button>
+            <Button variant="destructiveSolid" size="sm" disabled={busy} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </dialog>
   );
 }

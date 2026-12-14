@@ -101,13 +101,14 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
   const rowVirtualizer = useVirtualizer({
     count: shouldVirtualize ? items.length : 0,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 56,
-    overscan: 10
+    estimateSize: () => 72,
+    overscan: 8
   });
 
   const colCount = isOffline ? 4 : 6;
+  const trafficLabel = trafficMode === 'period' ? `${periodLabel}流量` : '今日流量';
 
-  const renderRow = (c: EnrichedClient) => {
+  const renderRow = (c: EnrichedClient, virtualIndex?: number) => {
     const acc = formatAccessShort(c);
     const trafficBytes = trafficMode === 'period' ? c._periodBytes : c._todayBytes;
     const sig = c.signal != null ? signalMeta(c.signal) : null;
@@ -116,6 +117,8 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
     return (
       <tr
         key={c.mac}
+        data-index={virtualIndex}
+        ref={virtualIndex != null ? rowVirtualizer.measureElement : undefined}
         tabIndex={0}
         onClick={() => openClientDrawer(c.mac)}
         onKeyDown={(ev) => {
@@ -124,10 +127,10 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             openClientDrawer(c.mac);
           }
         }}
-        className="border-b border-[var(--nd-border)] last:border-b-0 transition-colors hover:bg-[var(--nd-surface)]/80 focus-visible:outline-none focus-visible:bg-[var(--nd-surface)] cursor-pointer"
+        className="nd-client-row border-b border-[var(--nd-border)] last:border-b-0 transition-colors hover:bg-[var(--nd-surface)]/80 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer"
       >
-        <th scope="row" className="py-2.5 pr-3 pl-3 text-left font-normal">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <th scope="row" className="min-w-0 py-2.5 pr-3 pl-3 text-left font-normal">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span
               className={cn(
                 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--nd-surface)] text-[var(--nd-ink-2)]',
@@ -136,10 +139,10 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             >
               <DeviceIcon kind={guessDeviceIcon(c)} className="h-4 w-4" />
             </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <span
-                  className="max-w-[240px] truncate text-[13.5px] font-semibold text-[var(--nd-ink)]"
+                  className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--nd-ink)]"
                   title={c.name || c.mac}
                 >
                   {c.name || c.mac}
@@ -154,7 +157,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
                 ) : null}
               </div>
               <div
-                className="max-w-[280px] truncate font-mono text-[11.5px] text-[var(--nd-muted)]"
+                className="truncate font-mono text-[11.5px] text-[var(--nd-muted)]"
                 title={subParts.join(' · ')}
               >
                 {subParts.join(' · ')}
@@ -163,8 +166,8 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
           </div>
         </th>
 
-        <td className="px-2.5 py-2.5 whitespace-nowrap" data-label="接入">
-          <div className="inline-flex items-center gap-1.5">
+        <td className="px-2.5 py-2.5 whitespace-nowrap" data-label="接入方式" data-span="full">
+          <div className="inline-flex flex-wrap items-center gap-1.5">
             <span
               title={
                 c.wireless?.ssid
@@ -183,7 +186,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             {sig?.label ? (
               <span
                 className={cn(
-                  'hidden rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] sm:inline-block',
+                  'inline-block rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] font-medium',
                   sig.tone === 'ok' && 'bg-[var(--nd-ok-bg)] text-[var(--nd-ok)]',
                   sig.tone === 'warn' && 'bg-[var(--nd-warn-bg)] text-[var(--nd-warn)]',
                   sig.tone === 'danger' && 'bg-[var(--nd-danger-bg)] text-[var(--nd-danger)]',
@@ -206,7 +209,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             </td>
             <td
               className="py-2.5 pr-3 pl-2.5 text-right font-mono text-[12.5px] font-medium text-[var(--nd-ink)] whitespace-nowrap"
-              data-label="流量"
+              data-label={trafficLabel}
             >
               {trafficBytes > 0 ? formatBytes(trafficBytes) : '—'}
             </td>
@@ -237,7 +240,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             </td>
             <td
               className="py-2.5 pr-3 pl-2.5 text-right font-mono text-[12.5px] font-medium text-[var(--nd-ink)] whitespace-nowrap"
-              data-label="流量"
+              data-label={trafficLabel}
             >
               {trafficBytes > 0 ? formatBytes(trafficBytes) : '—'}
             </td>
@@ -260,7 +263,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
         <div className="flex flex-wrap items-center gap-2.5">
           <CardTitle>
             <Monitor className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-            <h3>客户端</h3>
+            <h2>客户端</h2>
           </CardTitle>
 
           <BaseTabs.Root
@@ -275,13 +278,13 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             >
               <BaseTabs.Tab
                 value="online"
-                className="whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] outline-none cursor-pointer hover:text-[var(--nd-ink)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
+                className="min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] transition-[background-color,color,box-shadow] outline-none cursor-pointer hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
               >
                 在线 {online.length}
               </BaseTabs.Tab>
               <BaseTabs.Tab
                 value="offline"
-                className="whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] outline-none cursor-pointer hover:text-[var(--nd-ink)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
+                className="min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium text-[var(--nd-muted)] transition-[background-color,color,box-shadow] outline-none cursor-pointer hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] data-[active]:bg-[var(--nd-card)] data-[active]:text-[var(--nd-ink)] data-[active]:shadow-xs"
               >
                 离线 {offline.length}
               </BaseTabs.Tab>
@@ -299,7 +302,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             aria-pressed={trafficMode === 'today'}
             onClick={() => setTrafficMode('today')}
             className={cn(
-              'whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium transition-colors cursor-pointer',
+              'min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
               trafficMode === 'today'
                 ? 'bg-[var(--nd-card)] text-[var(--nd-ink)] shadow-xs'
                 : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
@@ -312,7 +315,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             aria-pressed={trafficMode === 'period'}
             onClick={() => setTrafficMode('period')}
             className={cn(
-              'whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium transition-colors cursor-pointer',
+              'min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
               trafficMode === 'period'
                 ? 'bg-[var(--nd-card)] text-[var(--nd-ink)] shadow-xs'
                 : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
@@ -324,9 +327,9 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-3">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[220px] flex-1">
+        {/* Toolbar — responsive full-width search & balanced controls */}
+        <div className="flex flex-col gap-2.5 @[640px]/shell:flex-row @[640px]/shell:flex-wrap @[640px]/shell:items-center">
+          <div className="relative min-w-0 w-full @[640px]/shell:min-w-[220px] @[640px]/shell:flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nd-muted)]"
               aria-hidden="true"
@@ -337,57 +340,60 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索设备名、IP 或 MAC…"
               aria-label="搜索客户端"
-              className="h-8 pl-8 text-[12.5px]"
+              className="min-h-8 py-1 pl-8 text-[12.5px]"
             />
           </div>
 
-          {hasWireless ? (
-            <div
-              role="group"
-              aria-label="接入方式筛选"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {BAND_FILTERS.filter((b) => b.key !== '6g' || has6g).map((b) => (
-                <button
-                  key={b.key}
-                  type="button"
-                  aria-pressed={band === b.key}
-                  onClick={() => setBand(b.key)}
-                  className={cn(
-                    'h-7 whitespace-nowrap rounded-full border px-3 text-[12px] font-medium transition-colors cursor-pointer',
-                    band === b.key
-                      ? 'border-[var(--nd-up)]/35 bg-[var(--nd-up)]/12 text-[var(--nd-up)]'
-                      : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
-                  )}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 @[640px]/shell:contents">
+            {hasWireless ? (
+              <div
+                role="group"
+                aria-label="接入方式筛选"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {BAND_FILTERS.filter((b) => b.key !== '6g' || has6g).map((b) => (
+                  <button
+                    key={b.key}
+                    type="button"
+                    aria-pressed={band === b.key}
+                    onClick={() => setBand(b.key)}
+                    className={cn(
+                      'min-h-7 whitespace-nowrap rounded-full border px-3 py-0.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
+                      band === b.key
+                        ? 'border-[var(--nd-up-border)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
+                        : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+                    )}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
-          <SimpleSelect
-            size="sm"
-            value={sortBy}
-            onValueChange={(val) => setSortBy(val as ClientSortKey)}
-            options={SORT_OPTIONS}
-            ariaLabel="客户端排序方式"
-            className="w-[132px] shrink-0"
-          />
+            <SimpleSelect
+              size="sm"
+              value={sortBy}
+              onValueChange={(val) => setSortBy(val as ClientSortKey)}
+              options={SORT_OPTIONS}
+              ariaLabel="客户端排序方式"
+              className="w-full min-[380px]:w-[140px] shrink-0"
+            />
+          </div>
         </div>
 
-        {/* Table */}
+        {/* Table (transforms cleanly into stacked 2-col metric cards below 680px container width) */}
         <div
           ref={scrollContainerRef}
           tabIndex={0}
           role="region"
           aria-label="客户端实时列表"
           className={cn(
-            'nd-table-container nd-scroll overflow-x-auto rounded-[11px] border border-[var(--nd-border)]',
+            'nd-clients-table-container nd-scroll overflow-x-auto rounded-[11px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] @[680px]/shell:bg-transparent',
             shouldVirtualize && 'max-h-[620px] overflow-y-auto'
           )}
         >
-          <table className="nd-responsive-table w-full border-separate border-spacing-0 text-[13px]">
+          <table className="nd-clients-table w-full border-separate border-spacing-0 text-[13px]">
+            <caption className="sr-only">客户端实时列表</caption>
             <thead className="sticky top-0 z-10 bg-[var(--nd-surface)]">
               <tr className="text-[11.5px] font-semibold text-[var(--nd-muted)]">
                 <th scope="col" className="border-b border-[var(--nd-border)] py-2 pr-3 pl-3 text-left">
@@ -410,19 +416,19 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
                   </th>
                 ) : null}
                 <th scope="col" className="border-b border-[var(--nd-border)] py-2 pr-3 pl-2.5 text-right">
-                  {trafficMode === 'period' ? `${periodLabel}流量` : '今日流量'}
+                  {trafficLabel}
                 </th>
               </tr>
             </thead>
             <tbody>
               {!snap ? (
-                <tr>
+                <tr className="nd-empty-row">
                   <td colSpan={colCount} className="py-10 text-center text-[var(--nd-muted)]">
                     正在加载客户端列表…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
-                <tr>
+                <tr className="nd-empty-row">
                   <td colSpan={colCount} className="py-10 text-center text-[var(--nd-muted)]">
                     {query || band !== 'all'
                       ? '没有匹配的客户端设备'
@@ -434,13 +440,13 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
               ) : shouldVirtualize ? (
                 <>
                   {paddingTop > 0 ? (
-                    <tr aria-hidden="true">
+                    <tr className="nd-spacer-row" aria-hidden="true">
                       <td colSpan={colCount} style={{ height: paddingTop, padding: 0 }} />
                     </tr>
                   ) : null}
-                  {virtualItems.map((vRow) => renderRow(items[vRow.index]))}
+                  {virtualItems.map((vRow) => renderRow(items[vRow.index], vRow.index))}
                   {paddingBottom > 0 ? (
-                    <tr aria-hidden="true">
+                    <tr className="nd-spacer-row" aria-hidden="true">
                       <td colSpan={colCount} style={{ height: paddingBottom, padding: 0 }} />
                     </tr>
                   ) : null}
@@ -454,7 +460,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--nd-muted)]">
           <span>点击任意终端可查看无线规格、近 7 天流量趋势、修改备注或绑定静态 IP</span>
-          <span>
+          <span className="shrink-0 font-medium">
             共 {items.length} 台{isOffline ? '离线' : '在线'}终端
           </span>
         </div>

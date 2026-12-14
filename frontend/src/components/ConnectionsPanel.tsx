@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Link2, Pause, Play, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowRight, Link2, Pause, Play, RefreshCw, Search, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -37,7 +37,7 @@ function SegGroup<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-[9px] border border-[var(--nd-border)] bg-[var(--nd-surface)] p-0.5"
+      className="nd-scroll inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[9px] border border-[var(--nd-border)] bg-[var(--nd-surface)] p-0.5"
     >
       {options.map(([optVal, optLabel]) => (
         <button
@@ -46,7 +46,7 @@ function SegGroup<T extends string>({
           aria-pressed={value === optVal}
           onClick={() => onChange(optVal)}
           className={cn(
-            'rounded-[7px] px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer whitespace-nowrap',
+            'min-h-7 shrink-0 whitespace-nowrap rounded-[7px] px-2 py-1 text-[12px] font-medium transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer @[420px]/shell:px-2.5',
             value === optVal
               ? 'bg-[var(--nd-card)] text-[var(--nd-ink)] shadow-xs'
               : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
@@ -106,20 +106,30 @@ function FlowGraphCanvas({
 
   if (!layout) {
     return (
-      <div className="flex min-h-[200px] items-center justify-center rounded-[12px] border border-dashed border-[var(--nd-border)] text-[13px] text-[var(--nd-muted)]">
+      <div className="flex min-h-[200px] items-center justify-center rounded-[12px] border border-dashed border-[var(--nd-border)] px-4 text-center text-[13px] text-[var(--nd-muted)]">
         当前筛选条件下暂无可展示的连接流向
       </div>
     );
   }
 
   return (
-    <div className={cn('flex flex-col gap-3', paused && 'nd-fg-paused')}>
-      <div className="nd-scroll overflow-x-auto rounded-[12px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/45 p-2">
+    <div className={cn('nd-fg-wrap flex flex-col gap-2.5', paused && 'is-paused')}>
+      <div className="flex items-center justify-between text-[11.5px] text-[var(--nd-muted)] @[780px]/shell:hidden">
+        <span>左右滑动查看完整设备 → 目标流向</span>
+        <span aria-hidden="true">↔</span>
+      </div>
+
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="实时连接流向关系图滚动区"
+        className="nd-scroll overflow-x-auto rounded-[12px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/45 p-2 touch-pan-x touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)]"
+      >
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           role="img"
           aria-label="实时网络连接流向关系图"
-          className="block min-w-[780px] w-full h-auto select-none"
+          className="block h-auto w-full min-w-[760px] select-none"
         >
           {/* Edges */}
           <g>
@@ -163,8 +173,17 @@ function FlowGraphCanvas({
                 key={item.node.id}
                 transform={`translate(${item.x},${item.y.toFixed(1)})`}
                 opacity={item.dimmed ? 0.3 : 1}
-                className="cursor-pointer transition-opacity"
+                role="button"
+                tabIndex={0}
+                aria-label={`${item.node.name || item.node.ip}，${item.node.count} 条连接，点击聚焦或筛选`}
+                className="cursor-pointer outline-none transition-opacity focus-visible:opacity-100"
                 onClick={() => onClickLeft(item.node)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    onClickLeft(item.node);
+                  }
+                }}
               >
                 <rect
                   width={layout.nodeW}
@@ -197,8 +216,17 @@ function FlowGraphCanvas({
                 key={item.node.id}
                 transform={`translate(${item.x},${item.y.toFixed(1)})`}
                 opacity={item.dimmed ? 0.3 : 1}
-                className="cursor-pointer transition-opacity"
+                role="button"
+                tabIndex={0}
+                aria-label={`${item.node.label || item.node.ip}${item.node.fake_ip ? ' Fake-IP' : ''}，点击查看明细列表`}
+                className="cursor-pointer outline-none transition-opacity focus-visible:opacity-100"
                 onClick={() => onClickRight(item.node)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    onClickRight(item.node);
+                  }
+                }}
               >
                 <rect
                   width={layout.nodeW}
@@ -266,7 +294,7 @@ function FlowGraphCanvas({
         </svg>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--nd-muted)]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[var(--nd-muted)]">
         <span className="font-medium text-[var(--nd-down)]">━ 下载</span>
         <span className="font-medium text-[var(--nd-up)]">━ 上传</span>
         <span>━ 空闲已建立</span>
@@ -279,16 +307,45 @@ function FlowGraphCanvas({
 
 function VirtualConnectionsTable({ items }: { items: ConnectionItem[] }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 720 : false
+  );
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = (w: number) => {
+      if (w > 0) setIsCompact(w < 680);
+    };
+    update(el.clientWidth);
+    if (typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        update(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 50,
-    overscan: 12
+    estimateSize: () => (isCompact ? 104 : 50),
+    overscan: 10
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [isCompact, items.length, virtualizer]);
 
   if (!items.length) {
     return (
-      <div className="flex min-h-[180px] items-center justify-center rounded-[11px] border border-[var(--nd-border)] text-[13px] text-[var(--nd-muted)]">
+      <div
+        role="region"
+        aria-label="实时连接明细表"
+        className="flex min-h-[180px] items-center justify-center rounded-[11px] border border-[var(--nd-border)] px-4 text-center text-[13px] text-[var(--nd-muted)]"
+      >
         没有匹配的实时连接记录
       </div>
     );
@@ -305,38 +362,15 @@ function VirtualConnectionsTable({ items }: { items: ConnectionItem[] }) {
       tabIndex={0}
       role="region"
       aria-label="实时连接明细表"
-      className="nd-scroll max-h-[540px] overflow-auto rounded-[11px] border border-[var(--nd-border)]"
+      className={cn(
+        'nd-scroll max-h-[540px] rounded-[11px] border border-[var(--nd-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)]',
+        isCompact
+          ? 'overflow-y-auto bg-[var(--nd-surface)]/30 p-2'
+          : 'overflow-auto'
+      )}
     >
-      <table className="w-full min-w-[740px] border-separate border-spacing-0 text-[12.5px]">
-        <thead className="sticky top-0 z-10 bg-[var(--nd-surface)]">
-          <tr className="text-[11.5px] font-semibold text-[var(--nd-muted)]">
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
-              协议 / 状态
-            </th>
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
-              终端
-            </th>
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
-              目标地址
-            </th>
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
-              服务
-            </th>
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-right">
-              实时速率
-            </th>
-            <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-right">
-              累计流量
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {paddingTop > 0 ? (
-            <tr aria-hidden="true">
-              <td colSpan={6} style={{ height: paddingTop, padding: 0 }} />
-            </tr>
-          ) : null}
-
+      {isCompact ? (
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
           {virtualItems.map((vRow) => {
             const it = items[vRow.index];
             const proto = String(it.proto || '').toLowerCase();
@@ -348,57 +382,162 @@ function VirtualConnectionsTable({ items }: { items: ConnectionItem[] }) {
                   : 'muted';
 
             return (
-              <tr
+              <div
                 key={`${vRow.index}-${it.src}-${it.sport}-${it.dst}-${it.dport}-${it.proto}`}
-                className="border-b border-[var(--nd-border)] transition-colors hover:bg-[var(--nd-surface)]/70"
+                data-index={vRow.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${vRow.start}px)`
+                }}
+                className="pb-2"
               >
-                <td className="border-b border-[var(--nd-border)] px-3 py-2 whitespace-nowrap">
-                  <div className="flex items-center gap-1.5">
-                    <Badge tone={proto === 'tcp' ? 'up' : proto === 'udp' ? 'down' : 'default'}>
-                      {proto.toUpperCase()}
-                    </Badge>
-                    <Badge tone={stateTone}>{it.state}</Badge>
+                <article className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--nd-border)] bg-[var(--nd-card)] p-2.5 text-[12px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge tone={proto === 'tcp' ? 'up' : proto === 'udp' ? 'down' : 'default'}>
+                        {proto.toUpperCase()}
+                      </Badge>
+                      <Badge tone={stateTone}>{it.state}</Badge>
+                      {it.service ? (
+                        <span className="rounded bg-[var(--nd-surface)] px-1.5 py-0.5 text-[11px] text-[var(--nd-muted)]">
+                          {it.service}
+                        </span>
+                      ) : null}
+                      {it.fake_ip ? <Badge tone="fakeip">Fake-IP</Badge> : null}
+                      {it.offload ? <Badge tone="ok">HW</Badge> : null}
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[11.5px]">
+                      {it.bps > 0 ? (
+                        <strong className="font-semibold text-[var(--nd-ink)]">
+                          {formatRate(it.bps)}
+                        </strong>
+                      ) : null}
+                      <span className="text-[var(--nd-muted)]">{formatBytes(it.bytes)}</span>
+                    </div>
                   </div>
-                </td>
-                <td className="border-b border-[var(--nd-border)] px-3 py-2">
-                  <div className="max-w-[180px] truncate font-medium text-[var(--nd-ink)]">
-                    {it.device || it.src}
+
+                  <div className="flex flex-col gap-0.5 text-[12px]">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-semibold text-[var(--nd-ink)]">
+                        {it.device || it.src}
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] text-[var(--nd-muted)]">
+                        {it.src}
+                        {it.sport != null ? `:${it.sport}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 font-mono text-[11.5px] text-[var(--nd-ink-2)]">
+                      <ArrowRight className="h-3 w-3 shrink-0 text-[var(--nd-muted)]" aria-hidden="true" />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {it.dst}
+                        {it.dport != null ? `:${it.dport}` : ''}
+                      </span>
+                    </div>
                   </div>
-                  <div className="font-mono text-[11px] text-[var(--nd-muted)]">
-                    {it.src}
-                    {it.sport != null ? `:${it.sport}` : ''}
-                  </div>
-                </td>
-                <td className="border-b border-[var(--nd-border)] px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[var(--nd-ink)]" title={it.dst}>
-                      {it.dst}
-                      {it.dport != null ? `:${it.dport}` : ''}
-                    </span>
-                    {it.fake_ip ? <Badge tone="fakeip">Fake-IP</Badge> : null}
-                    {it.offload ? <Badge tone="ok">HW</Badge> : null}
-                  </div>
-                </td>
-                <td className="border-b border-[var(--nd-border)] px-3 py-2 text-[var(--nd-muted)] whitespace-nowrap">
-                  {it.service || '—'}
-                </td>
-                <td className="border-b border-[var(--nd-border)] px-3 py-2 text-right font-mono font-medium text-[var(--nd-ink)] whitespace-nowrap">
-                  {it.bps > 0 ? formatRate(it.bps) : '—'}
-                </td>
-                <td className="border-b border-[var(--nd-border)] px-3 py-2 text-right font-mono text-[var(--nd-ink-2)] whitespace-nowrap">
-                  {formatBytes(it.bytes)}
-                </td>
-              </tr>
+                </article>
+              </div>
             );
           })}
-
-          {paddingBottom > 0 ? (
-            <tr aria-hidden="true">
-              <td colSpan={6} style={{ height: paddingBottom, padding: 0 }} />
+        </div>
+      ) : (
+        <table className="w-full min-w-[680px] border-separate border-spacing-0 text-[12.5px]">
+          <caption className="sr-only">实时连接明细表</caption>
+          <thead className="sticky top-0 z-10 bg-[var(--nd-surface)]">
+            <tr className="text-[11.5px] font-semibold text-[var(--nd-muted)]">
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
+                协议 / 状态
+              </th>
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
+                终端
+              </th>
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
+                目标地址
+              </th>
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-left">
+                服务
+              </th>
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-right">
+                实时速率
+              </th>
+              <th scope="col" className="border-b border-[var(--nd-border)] px-3 py-2 text-right">
+                累计流量
+              </th>
             </tr>
-          ) : null}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {paddingTop > 0 ? (
+              <tr aria-hidden="true">
+                <td colSpan={6} style={{ height: paddingTop, padding: 0 }} />
+              </tr>
+            ) : null}
+
+            {virtualItems.map((vRow) => {
+              const it = items[vRow.index];
+              const proto = String(it.proto || '').toLowerCase();
+              const stateTone =
+                it.state_group === 'established'
+                  ? 'ok'
+                  : it.state_group === 'connecting'
+                    ? 'warn'
+                    : 'muted';
+
+              return (
+                <tr
+                  key={`${vRow.index}-${it.src}-${it.sport}-${it.dst}-${it.dport}-${it.proto}`}
+                  className="border-b border-[var(--nd-border)] transition-colors hover:bg-[var(--nd-surface)]/70"
+                >
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={proto === 'tcp' ? 'up' : proto === 'udp' ? 'down' : 'default'}>
+                        {proto.toUpperCase()}
+                      </Badge>
+                      <Badge tone={stateTone}>{it.state}</Badge>
+                    </div>
+                  </td>
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2">
+                    <div className="max-w-[180px] truncate font-medium text-[var(--nd-ink)]">
+                      {it.device || it.src}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--nd-muted)]">
+                      {it.src}
+                      {it.sport != null ? `:${it.sport}` : ''}
+                    </div>
+                  </td>
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[var(--nd-ink)]" title={it.dst}>
+                        {it.dst}
+                        {it.dport != null ? `:${it.dport}` : ''}
+                      </span>
+                      {it.fake_ip ? <Badge tone="fakeip">Fake-IP</Badge> : null}
+                      {it.offload ? <Badge tone="ok">HW</Badge> : null}
+                    </div>
+                  </td>
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2 text-[var(--nd-muted)] whitespace-nowrap">
+                    {it.service || '—'}
+                  </td>
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2 text-right font-mono font-medium text-[var(--nd-ink)] whitespace-nowrap">
+                    {it.bps > 0 ? formatRate(it.bps) : '—'}
+                  </td>
+                  <td className="border-b border-[var(--nd-border)] px-3 py-2 text-right font-mono text-[var(--nd-ink-2)] whitespace-nowrap">
+                    {formatBytes(it.bytes)}
+                  </td>
+                </tr>
+              );
+            })}
+
+            {paddingBottom > 0 ? (
+              <tr aria-hidden="true">
+                <td colSpan={6} style={{ height: paddingBottom, padding: 0 }} />
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -460,15 +599,19 @@ export function ConnectionsPanel() {
   return (
     <section aria-label="实时连接监控" className="flex flex-col gap-3.5">
       {/* 4 KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 @[480px]/shell:gap-3 @[780px]/shell:grid-cols-4">
         {kpis.map((k) => (
           <div
             key={k.title}
-            className="flex flex-col gap-1 rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] px-4 py-3 shadow-[var(--nd-shadow)]"
+            className="flex min-w-0 flex-col gap-1 rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] px-3.5 py-2.5 shadow-[var(--nd-shadow)] @[480px]/shell:px-4 @[480px]/shell:py-3"
           >
-            <span className="text-[12px] text-[var(--nd-muted)]">{k.title}</span>
-            <strong className="text-[22px] font-bold leading-tight text-[var(--nd-ink)]">{k.num}</strong>
-            <span className="truncate text-[11.5px] text-[var(--nd-muted)]">{k.sub}</span>
+            <span className="truncate text-[12px] text-[var(--nd-muted)]">{k.title}</span>
+            <strong className="text-[clamp(1.25rem,1.05rem+1vw,1.375rem)] font-bold leading-tight text-[var(--nd-ink)]">
+              {k.num}
+            </strong>
+            <span className="truncate text-[11.5px] text-[var(--nd-muted)]" title={k.sub}>
+              {k.sub}
+            </span>
           </div>
         ))}
       </div>
@@ -480,11 +623,11 @@ export function ConnectionsPanel() {
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
               <Link2 className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-              <h3 className="text-[15px] font-semibold text-[var(--nd-ink)]">实时连接监控</h3>
+              <h2 className="text-[15px] font-semibold text-[var(--nd-ink)]">实时连接监控</h2>
               <Badge tone="up">共 {total.toLocaleString()} 条</Badge>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 @[420px]/shell:gap-2">
               <SegGroup<ConnectionsView>
                 label="连接视图切换"
                 value={conn.view}
@@ -526,14 +669,19 @@ export function ConnectionsPanel() {
 
           {/* Device Pills Strip */}
           {data?.devices && data.devices.length > 0 ? (
-            <div className="nd-scroll flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div
+              role="group"
+              aria-label="按设备筛选"
+              className="nd-scroll flex items-center gap-1.5 overflow-x-auto pb-1"
+            >
               <button
                 type="button"
+                aria-pressed={!conn.ip}
                 onClick={() => patchConnFilters({ ip: '', focusedId: null })}
                 className={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                  'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
                   !conn.ip
-                    ? 'border-[var(--nd-up)] bg-[var(--nd-up)]/12 text-[var(--nd-up)]'
+                    ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
                     : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
                 )}
               >
@@ -548,11 +696,12 @@ export function ConnectionsPanel() {
                   <button
                     key={key}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => patchConnFilters({ ip: active ? '' : key, focusedId: null })}
                     className={cn(
-                      'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
                       active
-                        ? 'border-[var(--nd-up)] bg-[var(--nd-up)]/12 text-[var(--nd-up)]'
+                        ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
                         : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
                     )}
                   >
@@ -588,7 +737,7 @@ export function ConnectionsPanel() {
               ]}
               onChange={(v) => setConnFilter('state', v)}
             />
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative min-w-0 w-full @[640px]/shell:min-w-[200px] @[640px]/shell:flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nd-muted)]"
                 aria-hidden="true"
@@ -599,7 +748,7 @@ export function ConnectionsPanel() {
                 onChange={(e) => setConnFilter('q', e.target.value)}
                 placeholder="搜索设备名、IP、端口或 Fake-IP…"
                 aria-label="搜索实时连接"
-                className="h-8 pl-8 text-[12.5px]"
+                className="min-h-8 py-1 pl-8 text-[12.5px]"
               />
             </div>
             {hasFilters ? (
@@ -613,8 +762,8 @@ export function ConnectionsPanel() {
           {/* Graph Controls Toolbar */}
           {conn.view === 'graph' ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/50 px-3 py-2 text-[12px]">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[var(--nd-muted)]">聚合</span>
+              <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                <span className="shrink-0 text-[var(--nd-muted)]">聚合</span>
                 <SegGroup<ConnectionsGroupBy>
                   label="聚合方式"
                   value={conn.groupBy}
@@ -626,8 +775,8 @@ export function ConnectionsPanel() {
                   onChange={(v) => setConnFilter('groupBy', v)}
                 />
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[var(--nd-muted)]">粗细</span>
+              <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                <span className="shrink-0 text-[var(--nd-muted)]">粗细</span>
                 <SegGroup<ConnectionsWeight>
                   label="连线粗细"
                   value={conn.weight}
@@ -639,8 +788,8 @@ export function ConnectionsPanel() {
                   onChange={(v) => setConnFilter('weight', v)}
                 />
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[var(--nd-muted)]">范围</span>
+              <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                <span className="shrink-0 text-[var(--nd-muted)]">范围</span>
                 <SegGroup<ConnectionsScope>
                   label="目标范围"
                   value={conn.scope}

@@ -2,16 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="OpenWrt NetDash 轻量级实时网络仪表盘，支持多屏幕自适应与暗色模式。" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%230369a1'/></svg>" />
     <title>NetDash Dev Preview</title>
     <style>
       body {
         margin: 0;
-        padding: 16px;
+        padding: 12px max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
         background: #f1f5f9;
         color: #0f172a;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      @media (min-width: 640px) {
+        body {
+          padding: 16px;
+        }
       }
       :root[data-darkmode="true"] body,
       body.dark {

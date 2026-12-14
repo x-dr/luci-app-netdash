@@ -14,11 +14,11 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
 
   if (!snap) {
     return (
-      <Card className="flex flex-col">
+      <Card className="@container/netinfo flex flex-col">
         <CardHeader>
           <CardTitle>
             <Globe className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-            <h3>上网信息</h3>
+            <h2>上网信息</h2>
           </CardTitle>
           <Badge tone="muted">—</Badge>
         </CardHeader>
@@ -56,27 +56,28 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
   };
 
   return (
-    <Card className="flex flex-col">
+    <Card className="@container/netinfo flex flex-col">
       <CardHeader>
         <CardTitle>
           <Globe className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />
-          <h3>上网信息</h3>
+          <h2>上网信息</h2>
         </CardTitle>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {wanSummary.total > 1 ? (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {wanSummary.list.map((w) => {
                 const isActive = activeWan?.name === w.name;
                 return (
                   <button
                     key={w.name}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => setSelectedWanName(w.name)}
                     className={cn(
-                      'rounded-full border px-2 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer',
+                      'min-h-6 rounded-full border px-2 py-0.5 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
                       isActive
-                        ? 'border-[var(--nd-up)] bg-[var(--nd-up)]/12 text-[var(--nd-up)]'
+                        ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
                         : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)]',
                       !w.up && 'opacity-65 line-through'
                     )}
@@ -102,7 +103,7 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
         </div>
 
         {/* 2. Public IPv4 */}
-        <div className="flex min-h-[38px] items-center justify-between gap-3 py-1.5 text-[13px]">
+        <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-[13px]">
           <span className="shrink-0 text-[var(--nd-muted)]">公网 IPv4</span>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             {pubIp ? (
@@ -145,9 +146,9 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
         </div>
 
         {/* 5. DNS Servers */}
-        <div className="flex min-h-[38px] items-center justify-between gap-3 py-1.5 text-[13px]">
+        <div className="flex min-h-[38px] flex-col items-start gap-1.5 py-1.5 text-[13px] @[320px]/netinfo:flex-row @[320px]/netinfo:items-center @[320px]/netinfo:justify-between @[320px]/netinfo:gap-3">
           <span className="shrink-0 text-[var(--nd-muted)]">DNS 服务器</span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1 @[320px]/netinfo:justify-end">
             {dnsList.length ? (
               dnsList.map((d) => (
                 <button
@@ -155,7 +156,7 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
                   type="button"
                   title={`点击复制 DNS：${d}`}
                   onClick={() => handleCopyDns(d)}
-                  className="rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--nd-ink-2)] transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] cursor-pointer"
+                  className="min-h-6 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--nd-ink-2)] transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer"
                 >
                   {d}
                 </button>
@@ -167,16 +168,18 @@ export function NetInfoCard({ snap }: { snap: SnapshotResponse | undefined }) {
         </div>
 
         {/* 6. IPv6 */}
-        <div className="flex min-h-[38px] items-center justify-between gap-3 py-1.5 text-[13px]">
+        <div className="flex min-h-[38px] flex-col items-start gap-1 py-1.5 text-[13px] @[340px]/netinfo:flex-row @[340px]/netinfo:items-center @[340px]/netinfo:justify-between @[340px]/netinfo:gap-3">
           <span className="shrink-0 text-[var(--nd-muted)]">IPv6</span>
-          <div className="flex min-w-0 flex-col items-end gap-0.5">
+          <div className="flex w-full min-w-0 flex-col items-start gap-0.5 @[340px]/netinfo:w-auto @[340px]/netinfo:items-end">
             {v6Addr || v6Prefix ? (
               <>
-                {v6Addr ? <CopyValueButton value={v6Addr} label="IPv6 地址" title={v6Addr} /> : null}
+                {v6Addr ? (
+                  <CopyValueButton value={v6Addr} label="IPv6 地址" title={v6Addr} />
+                ) : null}
                 {v6Prefix ? (
                   <span
                     title={v6Prefix}
-                    className="max-w-[230px] truncate font-mono text-[11px] text-[var(--nd-muted)]"
+                    className="max-w-full truncate font-mono text-[11px] text-[var(--nd-muted)]"
                   >
                     PD {v6Prefix}
                   </span>

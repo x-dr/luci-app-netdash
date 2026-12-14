@@ -8,6 +8,7 @@ export interface NetdashContextValue {
 }
 
 const NetdashContext = createContext<NetdashContextValue | null>(null);
+const PortalContainerContext = createContext<RefObject<HTMLElement | null> | null>(null);
 
 export function NetdashProvider({
   api,
@@ -17,8 +18,24 @@ export function NetdashProvider({
 }: NetdashContextValue & { children: ReactNode }) {
   return (
     <NetdashContext.Provider value={{ api, portalContainerRef, isDark }}>
-      {children}
+      <PortalContainerContext.Provider value={portalContainerRef}>
+        {children}
+      </PortalContainerContext.Provider>
     </NetdashContext.Provider>
+  );
+}
+
+export function PortalContainerProvider({
+  containerRef,
+  children
+}: {
+  containerRef: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
+  return (
+    <PortalContainerContext.Provider value={containerRef}>
+      {children}
+    </PortalContainerContext.Provider>
   );
 }
 
@@ -35,5 +52,7 @@ export function useNetdashApi(): NetdashApi {
 }
 
 export function usePortalContainer(): RefObject<HTMLElement | null> {
-  return useNetdashContext().portalContainerRef;
+  const nested = useContext(PortalContainerContext);
+  const ctx = useNetdashContext();
+  return nested ?? ctx.portalContainerRef;
 }
