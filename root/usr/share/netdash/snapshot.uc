@@ -34,7 +34,7 @@ import {
 	is_public_ip_running
 } from './public_ip.uc';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const MAX_SNAPSHOT_CT_LINES = 12000;
 const HISTORY_PATH = '/tmp/netdash-history.json';
 const DAILY_RAM_PATH = '/tmp/netdash-daily.json';

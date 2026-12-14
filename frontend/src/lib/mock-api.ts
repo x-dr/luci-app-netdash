@@ -28,7 +28,7 @@ export function createMockApi(): NetdashApi {
     const dates = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14'];
 
     return {
-      version: '1.1.0',
+      version: '1.1.1',
       time: now,
       uptime: 432600 + tick * 3,
       board: { model: 'Qihoo 360V6', release: 'LibWrt 25.12-nss' },
@@ -416,7 +416,7 @@ export function createMockApi(): NetdashApi {
     }),
     staticIpSave: async () => ({ ok: true }),
     settingsSave: async () => ({ ok: true }),
-    configExport: async () => ({ ok: true, backup: { version: '1.1.0', main: { wan: 'auto' }, devices: [] } }),
+    configExport: async () => ({ ok: true, backup: { version: '1.1.1', main: { wan: 'auto' }, devices: [] } }),
     configImport: async () => ({ ok: true, devices_imported: 2 }),
     reboot: async () => true,
     urls: {
