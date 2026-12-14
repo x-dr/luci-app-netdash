@@ -9,3 +9,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 uc.out
+frontend/node_modules/
+frontend/.vite/

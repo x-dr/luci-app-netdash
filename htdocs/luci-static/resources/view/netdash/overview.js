@@ -2,7 +2,7 @@
 'require view';
 'require rpc';
 'require ui';
-'require netdash.dashboard as dashboard';
+'require netdash.manifest as manifest';
 
 var callSnapshot = rpc.declare({
 	object: 'netdash',
@@ -71,18 +71,6 @@ var callReboot = rpc.declare({
 	expect: {}
 });
 
-function ensureStylesheet() {
-	var id = 'netdash-stylesheet';
-	if (document.getElementById(id))
-		return;
-	var link = document.createElement('link');
-	link.id = id;
-	link.rel = 'stylesheet';
-	var baseHref = L.resource('netdash/netdash.css');
-	link.href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'ndv=1.0.0-3';
-	document.head.appendChild(link);
-}
-
 function hasMenuPath(tree, path) {
 	if (!tree || typeof tree !== 'object' || !path)
 		return false;
@@ -109,22 +97,47 @@ function resolveMenuUrl(tree, candidates, fallback) {
 	return (typeof L !== 'undefined' && L.url) ? L.url(picked) : ('/cgi-bin/luci/' + picked);
 }
 
+function resolveBundleUrl() {
+	var entry = (manifest && manifest.entry) || 'netdash/app/netdash.js';
+	var hash = (manifest && manifest.hash) || '';
+	var baseHref = L.resource(entry);
+	if (!hash)
+		return baseHref;
+	return baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'ndh=' + encodeURIComponent(hash);
+}
+
 return view.extend({
 	load: function() {
-		ensureStylesheet();
 		var menuPromise = (ui && ui.menu && typeof ui.menu.load === 'function')
 			? ui.menu.load().catch(function() { return null; })
 			: Promise.resolve(null);
 		var snapPromise = callSnapshot(true).catch(function() { return null; });
-		return Promise.all([menuPromise, snapPromise]);
+		var bundlePromise = import(resolveBundleUrl()).catch(function(err) {
+			return { __loadError: err };
+		});
+		return Promise.all([menuPromise, snapPromise, bundlePromise]);
 	},
 
 	render: function(loaded) {
 		var menuTree = loaded && loaded[0];
 		var initialSnapshot = loaded && loaded[1];
+		var bundle = loaded && loaded[2];
 		var root = E('div', { 'id': 'netdash-root' });
 
-		dashboard.mount(root, {
+		if (!bundle || typeof bundle.mount !== 'function') {
+			var errMsg = (bundle && bundle.__loadError && bundle.__loadError.message)
+				? String(bundle.__loadError.message)
+				: '无法加载前端资源模块';
+			root.appendChild(E('div', { 'class': 'alert-message warning' }, [
+				E('strong', {}, 'NetDash 加载失败：'),
+				' ',
+				errMsg,
+				'（请确认浏览器支持现代 ES Modules 与 Shadow DOM，并刷新重试）'
+			]));
+			return root;
+		}
+
+		var instance = bundle.mount(root, {
 			initialSnapshot: initialSnapshot,
 			snapshot: function(includeHistory) {
 				return callSnapshot(!!includeHistory);
@@ -136,7 +149,7 @@ return view.extend({
 				opts = opts || {};
 				return callConnections(
 					opts.ip || '', opts.proto || '', opts.state || '', opts.q || '',
-					opts.limit || 200, opts.group_by || 'ip', opts.scope || 'external',
+					opts.limit || 500, opts.group_by || 'ip', opts.scope || 'external',
 					opts.weight || 'rate', opts.view || ''
 				);
 			},
@@ -174,34 +187,29 @@ return view.extend({
 				firewall: resolveMenuUrl(menuTree, ['admin/network/firewall'], 'admin/network/firewall')
 			},
 			reboot: function() {
-				return new Promise(function(resolve, reject) {
-					ui.showModal('重启路由器', [
-						E('p', {}, '重启期间网络会暂时断开，确定继续吗？'),
-						E('div', { 'class': 'right' }, [
-							E('button', {
-								'class': 'btn',
-								'click': function() {
-									ui.hideModal();
-									resolve(false);
-								}
-							}, '取消'),
-							' ',
-							E('button', {
-								'class': 'btn cbi-button-negative',
-								'click': function() {
-									ui.hideModal();
-									callReboot().then(function() {
-										if (typeof ui.awaitReconnect === 'function')
-											ui.awaitReconnect();
-										resolve(true);
-									}, reject);
-								}
-							}, '确定重启')
-						])
-					]);
+				return callReboot().then(function() {
+					if (ui && typeof ui.awaitReconnect === 'function')
+						ui.awaitReconnect();
+					return true;
 				});
 			}
 		});
+
+		// Ensure clean unmount when LuCI swaps out the view DOM
+		if (typeof MutationObserver === 'function' && instance && typeof instance.destroy === 'function') {
+			var mounted = false;
+			var observer = new MutationObserver(function() {
+				if (root.isConnected) {
+					mounted = true;
+				} else if (mounted) {
+					observer.disconnect();
+					instance.destroy();
+				}
+			});
+			if (document.body) {
+				observer.observe(document.body, { childList: true, subtree: true });
+			}
+		}
 
 		return root;
 	},

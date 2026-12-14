@@ -26,6 +26,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install, test & verify frontend bundle
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend run test
+          npm --prefix frontend run build
+          git diff --exit-code htdocs/luci-static/resources/netdash/
 
       - name: Cache ucode binary
         id: cache-ucode
@@ -60,12 +70,6 @@ jobs:
             echo "==> $t"
             ucode -L "$PWD/tests/ucode/mocks" "$t"
           done
-
-      - name: Run JS unit tests (if present)
-        run: |
-          if ls tests/js/*.test.mjs >/dev/null 2>&1; then
-            node --test tests/js/*.test.mjs
-          fi
 
   build:
     name: Build OpenWrt ${{ matrix.openwrt }} (.${{ matrix.ext }})

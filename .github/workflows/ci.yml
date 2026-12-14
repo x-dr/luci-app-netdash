@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Static checks & unit tests
+    name: Static checks, frontend & ucode tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -25,6 +25,23 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck & test frontend (Vitest)
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm run test
+
+      - name: Build frontend bundle & verify committed artifacts are up to date
+        run: |
+          npm --prefix frontend run build
+          git diff --exit-code htdocs/luci-static/resources/netdash/
 
       - name: Cache ucode binary
         id: cache-ucode
@@ -64,14 +81,6 @@ jobs:
           if [ "$found" -eq 0 ]; then
             echo "No ucode unit tests found"
             exit 1
-          fi
-
-      - name: Run JS unit tests (if present)
-        run: |
-          if ls tests/js/*.test.mjs >/dev/null 2>&1; then
-            node --test tests/js/*.test.mjs
-          else
-            echo "No JS unit tests yet (planned for M2)"
           fi
 
   package:
@@ -124,8 +133,8 @@ jobs:
           for pkg in dist/luci-app-netdash*.${{ matrix.ext }}; do
             size=$(stat -c%s "$pkg")
             echo "$pkg: ${size} bytes"
-            if [ "$size" -gt 153600 ]; then
-              echo "ERROR: package exceeds 150 KB budget (${size} bytes)" >&2
+            if [ "$size" -gt 358400 ]; then
+              echo "ERROR: package exceeds 350 KB budget (${size} bytes)" >&2
               exit 1
             fi
             if [ "${{ matrix.ext }}" = "ipk" ]; then

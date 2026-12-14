@@ -6,8 +6,8 @@
 
 ## 核心特性
 
-- **单包一体化（`PKGARCH:=all`）**：纯 `ucode` + 原生 JS/CSS，无架构相关二进制依赖，打包体积 ~100 KB，同时原生支持 `apk`（25.12+）与 `opkg`（23.05 / 24.10）。
-- **主题无关**：不修改或捆绑 LuCI 主题外壳，默认融合原生 **Bootstrap**（浅色 / 深色自动适配），注册在顶栏首位 **「主页」**。
+- **单包一体化（`PKGARCH:=all`）**：后端纯 `ucode + rpcd + UCI + procd`，前端基于 **React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui（Base UI）+ Zustand + TanStack Query / Virtual + Lucide React** 通过 Vite 预构建为单文件静态产物（无架构相关二进制依赖、OpenWrt 源码编译无需 Node.js），打包体积 ~250 KB，同时原生支持 `apk`（25.12+）与 `opkg`（23.05 / 24.10）。
+- **主题无关（Shadow DOM 隔离）**：不修改或捆绑 LuCI 主题外壳，通过 Shadow DOM + Tailwind CSS 4 `@property` 宿主注入实现样式双向隔离，自动同步原生 **Bootstrap** 浅色 / 深色模式，注册在顶栏首位 **「主页」**。
 - **境内外双出口 IP 卡片**：顶部第 4 卡原生展示境内公网 IPv4（路由器端 B 站 → 腾讯多源兜底）与境外出口 IPv4/IPv6（浏览器直查 `https://ip.xxd.workers.dev/`，不落盘，切换代理节点后点右上角「刷新」即时更新）。
 - **零依赖 SVG 可视化**：15 分钟实时双线曲线、今日 24 小时柱状图、近 7 天趋势图、单设备微折线，以及实时连接监控弹窗中的 **SVG 流向关系图**（节点点击聚焦/钻取 + `198.18.0.0/15` Fake-IP 自动标注）。
 - **终端管理闭环**：点击任意客户端滑出右侧详情抽屉，查看无线协商规格与近 7 天流量，支持自定义设备名/图标/接入方式覆盖、就地增删改原生 `/etc/config/dhcp` 静态 IP 绑定，以及一键跳转到该设备的实时连接视图。
@@ -107,17 +107,20 @@ cat /proc/sys/net/netfilter/nf_conntrack_acct
 ps w | grep collector.uc
 ```
 
-## 本地测试与检查
+## 本地开发、构建与测试
 
 ```sh
-# 包结构、ACL/Menu 一致性、版本号同步、Shell / JS / ucode 语法检查
+# 1. 前端本地开发预览（内置 Mock OpenWrt 数据）
+cd frontend && npm install && npm run dev
+
+# 2. 前端类型检查、Vitest 单测与生产构建（自动产出 htdocs/luci-static/resources/netdash/app/netdash.js 与 manifest.js）
+cd frontend && npm run typecheck && npm run test && npm run build
+
+# 3. 包结构、ACL/Menu 一致性、manifest 哈希校验、Shell / JS / ucode 语法检查
 python3 tests/check_package.py
 
-# 全部 ucode 后端单元测试（需本地已安装 ucode）
+# 4. 全部 ucode 后端单元测试（需本地已安装 ucode）
 for t in tests/ucode/*.test.uc; do ucode -L "$PWD/tests/ucode/mocks" "$t"; done
-
-# 全部前端核心逻辑与 DOM 集成测试（Node.js 24+）
-node --test tests/js/*.test.mjs
 ```
 
 ## 项目来源、致谢与许可证

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Static, structural, and syntax checks for luci-app-netdash."""
+"""Static, structural, bundle integrity, and syntax checks for luci-app-netdash."""
 
+import hashlib
 import json
 import re
 import shutil
@@ -19,6 +20,10 @@ REQUIRED_FILES = [
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
     "docs/luci-app-netdash-design.md",
+    "frontend/package.json",
+    "frontend/tsconfig.json",
+    "frontend/vite.config.ts",
+    "frontend/components.json",
     "root/etc/config/netdash",
     "root/etc/init.d/netdash-collector",
     "root/etc/sysctl.d/99-netdash.conf",
@@ -41,15 +46,8 @@ REQUIRED_FILES = [
     "root/usr/share/netdash/static_ip.uc",
     "root/usr/share/netdash/settings.uc",
     "htdocs/luci-static/resources/view/netdash/overview.js",
-    "htdocs/luci-static/resources/netdash/core.js",
-    "htdocs/luci-static/resources/netdash/exit_ip.js",
-    "htdocs/luci-static/resources/netdash/charts.js",
-    "htdocs/luci-static/resources/netdash/clients.js",
-    "htdocs/luci-static/resources/netdash/drawer.js",
-    "htdocs/luci-static/resources/netdash/connections.js",
-    "htdocs/luci-static/resources/netdash/settings.js",
-    "htdocs/luci-static/resources/netdash/dashboard.js",
-    "htdocs/luci-static/resources/netdash/netdash.css",
+    "htdocs/luci-static/resources/netdash/manifest.js",
+    "htdocs/luci-static/resources/netdash/app/netdash.js",
 ]
 
 EXECUTABLE_FILES = [
@@ -60,6 +58,10 @@ EXECUTABLE_FILES = [
 UCODE_SCRIPT_FILES = {
     "root/usr/share/netdash/collector.uc",
     "root/usr/share/rpcd/ucode/netdash.uc",
+}
+
+ESM_BUNDLE_FILES = {
+    "htdocs/luci-static/resources/netdash/app/netdash.js",
 }
 
 
@@ -159,6 +161,17 @@ def check_menu_and_acl() -> None:
             fail(f"ACL references ubus method 'netdash.{method}' not defined in netdash.uc")
 
 
+def check_manifest_hash() -> None:
+    manifest_src = (ROOT / "htdocs/luci-static/resources/netdash/manifest.js").read_text(encoding="utf-8")
+    bundle_path = ROOT / "htdocs/luci-static/resources/netdash/app/netdash.js"
+    m = re.search(r"hash:\s*'([0-9a-f]{12})'", manifest_src)
+    if not m:
+        fail("manifest.js missing 12-char hex hash")
+    expected_hash = hashlib.sha256(bundle_path.read_bytes()).hexdigest()[:12]
+    if m.group(1) != expected_hash:
+        fail(f"manifest.js hash ({m.group(1)}) does not match app/netdash.js ({expected_hash}); run frontend build")
+
+
 def check_shell_scripts() -> None:
     for rel in EXECUTABLE_FILES:
         res = subprocess.run(
@@ -178,17 +191,27 @@ def check_js_files() -> None:
         return
 
     for js_file in sorted((ROOT / "htdocs").rglob("*.js")):
+        rel = js_file.relative_to(ROOT).as_posix()
         src = js_file.read_text(encoding="utf-8")
-        # LuCI resource/view modules execute inside a function wrapper and use top-level `return`.
-        res = subprocess.run(
-            [node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'));"],
-            input=src,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        if rel in ESM_BUNDLE_FILES:
+            res = subprocess.run(
+                [node, "--check", "--input-type=module"],
+                input=src,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        else:
+            # LuCI resource/view modules execute inside a function wrapper and use top-level `return`.
+            res = subprocess.run(
+                [node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'));"],
+                input=src,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         if res.returncode != 0:
-            fail(f"JS syntax error in {js_file.relative_to(ROOT)}: {res.stderr.strip()}")
+            fail(f"JS syntax error in {rel}: {res.stderr.strip()}")
 
 
 def check_ucode_files() -> None:
@@ -217,6 +240,7 @@ def main() -> None:
     check_required_files()
     check_makefile()
     check_menu_and_acl()
+    check_manifest_hash()
     check_shell_scripts()
     check_js_files()
     check_ucode_files()
