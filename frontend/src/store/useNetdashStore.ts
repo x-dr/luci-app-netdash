@@ -133,6 +133,14 @@ export const useNetdashStore = create<NetdashState>((set, get) => ({
 
   setActiveTab: (tab, connOpts) =>
     set((state) => {
+      const shouldResetScroll =
+        state.activeTab !== tab &&
+        typeof window !== 'undefined' &&
+        typeof window.scrollTo === 'function' &&
+        (window.scrollY || 0) > 80;
+      if (shouldResetScroll) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
       if (tab === 'overview') return { activeTab: 'overview' };
       if (tab === 'clients') return { activeTab: 'clients' };
       const nextConn = { ...state.conn, paused: false };
@@ -145,9 +153,6 @@ export const useNetdashStore = create<NetdashState>((set, get) => ({
         if ('q' in connOpts) nextConn.q = connOpts.q || '';
         if ('view' in connOpts && connOpts.view) nextConn.view = connOpts.view;
         nextConn.focusedId = null;
-      }
-      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && (window.scrollY || 0) > 120) {
-        window.scrollTo({ top: 0, behavior: 'auto' });
       }
       return { activeTab: 'connections', conn: nextConn };
     }),

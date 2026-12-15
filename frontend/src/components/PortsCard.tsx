@@ -6,10 +6,14 @@ import { cn } from '@/lib/utils';
 
 export function PortsCard({
   ports,
-  usbPorts
+  usbPorts,
+  compact = false,
+  className
 }: {
   ports?: EthPortInfo[];
   usbPorts?: UsbPortInfo[];
+  compact?: boolean;
+  className?: string;
 }) {
   const eth = ports || [];
   const usb = usbPorts || [];
@@ -19,7 +23,7 @@ export function PortsCard({
   const upCount = eth.filter((p) => p?.up).length + usb.filter((u) => u?.up).length;
 
   return (
-    <Card className="@container/ports flex h-full flex-col">
+    <Card className={cn('@container/ports flex h-full flex-col', className)}>
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>
@@ -43,9 +47,15 @@ export function PortsCard({
         </div>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-1 flex-col justify-center gap-3">
         {eth.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-4 @[560px]/ports:grid-cols-[repeat(auto-fill,minmax(92px,1fr))]">
+          <div
+            className={cn(
+              compact
+                ? 'grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-[repeat(auto-fit,minmax(84px,1fr))]'
+                : 'grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-4 @[560px]/ports:grid-cols-[repeat(auto-fill,minmax(92px,1fr))]'
+            )}
+          >
             {eth.map((p) => {
               const isWan = p.role === 'wan';
               const spdText = p.up ? formatSpeed(p.speed) : '未连接';
@@ -100,7 +110,13 @@ export function PortsCard({
 
         {usb.length > 0 ? (
           <div className={cn(eth.length > 0 && 'border-t border-[var(--nd-border)] pt-3')}>
-            <div className="grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-4 @[560px]/ports:grid-cols-[repeat(auto-fill,minmax(92px,1fr))]">
+            <div
+              className={cn(
+                compact
+                  ? 'grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-[repeat(auto-fit,minmax(84px,1fr))]'
+                  : 'grid grid-cols-2 gap-2.5 @[330px]/ports:grid-cols-4 @[560px]/ports:grid-cols-[repeat(auto-fill,minmax(92px,1fr))]'
+              )}
+            >
               {usb.map((u, idx) => {
                 const sub = u.up ? u.product || u.usb_gen || '已连接' : u.usb_gen || '未连接';
                 return (

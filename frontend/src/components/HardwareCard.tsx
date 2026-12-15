@@ -143,7 +143,7 @@ export function HardwareCard({
         </CardTitle>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-1 flex-col justify-between gap-3.5">
         {/* CPU */}
         <MetricRow
           label="CPU"

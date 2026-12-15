@@ -143,3 +143,82 @@ export function observeHostDarkMode(onChange: (isDark: boolean) => void): () => 
     }
   };
 }
+
+/**
+ * Detects the bottom offset (in px) of any visible top-pinned host chrome
+ * (such as OpenWrt LuCI Bootstrap's fixed dark navbar) so NetDash's sticky
+ * header docks flush beneath it without overlapping or leaving a gap.
+ */
+export function detectHostTopOffset(shadowHost?: HTMLElement | null): number {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+
+  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+  const minBarWidth = Math.max(240, vw * 0.5);
+  const candidates = document.querySelectorAll<HTMLElement>(
+    'body > header, body > nav, header, .navbar, .topbar, [role="banner"]'
+  );
+
+  let maxBottom = 0;
+  candidates.forEach((el) => {
+    if (shadowHost && (shadowHost === el || shadowHost.contains(el) || el.contains(shadowHost))) {
+      return;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    if (Number.parseFloat(style.opacity || '1') <= 0) return;
+    if (style.position !== 'fixed' && style.position !== 'sticky') return;
+
+    const rect = el.getBoundingClientRect();
+    if (rect.height < 20 || rect.height > 140) return;
+    if (rect.top > 6 || rect.bottom <= 0) return;
+    if (vw > 0 && rect.width < minBarWidth) return;
+
+    maxBottom = Math.max(maxBottom, Math.ceil(rect.bottom));
+  });
+
+  return Math.max(0, Math.min(140, maxBottom));
+}
+
+export function observeHostTopOffset(
+  shadowHost: HTMLElement | null,
+  onChange: (offsetPx: number) => void
+): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    onChange(0);
+    return () => {};
+  }
+
+  let current = detectHostTopOffset(shadowHost);
+  onChange(current);
+
+  const measure = () => {
+    const next = detectHostTopOffset(shadowHost);
+    if (next !== current) {
+      current = next;
+      onChange(next);
+    }
+  };
+
+  window.addEventListener('resize', measure, { passive: true });
+  const rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(measure) : 0;
+
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    resizeObserver = new ResizeObserver(measure);
+    document
+      .querySelectorAll<HTMLElement>('body > header, header, .navbar, .topbar, [role="banner"]')
+      .forEach((el) => {
+        if (!shadowHost || (!shadowHost.contains(el) && !el.contains(shadowHost))) {
+          resizeObserver?.observe(el);
+        }
+      });
+  }
+
+  return () => {
+    window.removeEventListener('resize', measure);
+    if (rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    resizeObserver?.disconnect();
+  };
+}

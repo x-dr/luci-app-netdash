@@ -225,7 +225,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             <td className="px-2.5 py-2.5 whitespace-nowrap" data-label="下载">
               <div className="inline-flex items-center gap-2">
                 <Sparkline history={c._history} dirIndex={0} tone="down" />
-                <span className="font-mono text-[12.5px] font-medium text-[var(--nd-down)]">
+                <span className="inline-block min-w-[68px] text-right font-mono text-[12.5px] font-medium text-[var(--nd-down)]">
                   {c._rxRate > 0 ? formatRate(c._rxRate) : '0 bps'}
                 </span>
               </div>
@@ -233,7 +233,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
             <td className="px-2.5 py-2.5 whitespace-nowrap" data-label="上传">
               <div className="inline-flex items-center gap-2">
                 <Sparkline history={c._history} dirIndex={1} tone="up" />
-                <span className="font-mono text-[12.5px] font-medium text-[var(--nd-up)]">
+                <span className="inline-block min-w-[68px] text-right font-mono text-[12.5px] font-medium text-[var(--nd-up)]">
                   {c._txRate > 0 ? formatRate(c._txRate) : '0 bps'}
                 </span>
               </div>
@@ -349,7 +349,7 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
               <div
                 role="group"
                 aria-label="接入方式筛选"
-                className="flex flex-wrap items-center gap-1.5"
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-[9px] border border-[var(--nd-border)] bg-[var(--nd-surface)] p-0.5"
               >
                 {BAND_FILTERS.filter((b) => b.key !== '6g' || has6g).map((b) => (
                   <button
@@ -358,10 +358,10 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
                     aria-pressed={band === b.key}
                     onClick={() => setBand(b.key)}
                     className={cn(
-                      'min-h-7 whitespace-nowrap rounded-full border px-3 py-0.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
+                      'min-h-7 whitespace-nowrap rounded-[7px] px-2.5 py-0.5 text-[12px] font-medium transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nd-up)] cursor-pointer',
                       band === b.key
-                        ? 'border-[var(--nd-up-border)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
-                        : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+                        ? 'bg-[var(--nd-card)] text-[var(--nd-ink)] shadow-xs'
+                        : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                     )}
                   >
                     {b.label}
@@ -388,8 +388,8 @@ export function ClientsCard({ snap }: { snap?: SnapshotResponse }) {
           role="region"
           aria-label="客户端实时列表"
           className={cn(
-            'nd-clients-table-container nd-scroll overflow-x-auto rounded-[11px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] @[680px]/shell:bg-transparent',
-            shouldVirtualize && 'max-h-[620px] overflow-y-auto'
+            'nd-clients-table-container nd-scroll overflow-x-auto rounded-[11px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] @[680px]/shell:max-h-[max(360px,calc(100dvh-var(--nd-sticky-top,0px)-var(--nd-header-height,58px)-205px))] @[680px]/shell:overflow-y-auto @[680px]/shell:overscroll-contain @[680px]/shell:bg-transparent',
+            shouldVirtualize && 'max-h-[620px] overflow-y-auto overscroll-contain'
           )}
         >
           <table className="nd-clients-table w-full border-separate border-spacing-0 text-[13px]">

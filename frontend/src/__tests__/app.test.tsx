@@ -30,7 +30,9 @@ describe('NetdashApp integration', () => {
   it('renders overview KPI cards, hardware/NSS status, Wi-Fi, and physical ports cleanly', async () => {
     renderDashboard();
 
-    expect(screen.getByText('Qihoo 360V6')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Qihoo 360V6' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '概览' })).toBeInTheDocument();
     expect(screen.getByText('网络正常')).toBeInTheDocument();
     expect(screen.getByText('NSS 硬件加速')).toBeInTheDocument();
     expect(screen.getByText('63.1°C')).toBeInTheDocument();

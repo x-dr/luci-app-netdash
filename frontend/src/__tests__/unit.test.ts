@@ -18,7 +18,7 @@ import {
 import { classifyBand, enrichClients, filterAndSortClients } from '@/lib/clients';
 import { buildAreaPath, buildSmoothPath, niceMax } from '@/lib/charts';
 import { calcEdgeWidth, computeFlowGraphLayout, edgeTone } from '@/lib/connections';
-import { extractAtPropertyRules, injectShadowStyles } from '@/lib/shadow-dom';
+import { detectHostTopOffset, extractAtPropertyRules, injectShadowStyles } from '@/lib/shadow-dom';
 
 describe('core formatting & network helpers', () => {
   it('detects public vs private/CGNAT/Fake-IP IPv4 accurately', () => {
@@ -171,5 +171,24 @@ describe('clients, charts, flow graph & Shadow DOM CSS utilities', () => {
     const hostStyle = document.getElementById('netdash-tw-properties');
     expect(hostStyle?.textContent).toContain('@property --tw-shadow');
     hostStyle?.remove();
+  });
+
+  it('detects fixed host top navbar offset while ignoring narrow sidebars and shadow host descendants', () => {
+    const host = document.createElement('div');
+    const nav = document.createElement('header');
+    nav.style.position = 'fixed';
+    nav.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 44, left: 0, right: 1280, width: 1280, height: 44 }) as DOMRect;
+
+    const sidebar = document.createElement('nav');
+    sidebar.style.position = 'fixed';
+    sidebar.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 900, left: 0, right: 220, width: 220, height: 900 }) as DOMRect;
+
+    document.body.append(nav, sidebar, host);
+    expect(detectHostTopOffset(host)).toBe(44);
+    nav.remove();
+    sidebar.remove();
+    host.remove();
   });
 });

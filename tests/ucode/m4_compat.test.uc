@@ -23,7 +23,7 @@ function assert_eq(actual, expected, msg) {
 	}
 }
 
-assert_eq(VERSION, '1.1.1', 'release version matches 1.1.1');
+assert_eq(VERSION, '1.1.2', 'release version matches 1.1.2');
 
 // 1. 360V6 (IPQ60xx Linux 6.12 NSS + WCSS thermal zones)
 let ipq_zones = [

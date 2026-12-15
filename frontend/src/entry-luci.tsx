@@ -4,27 +4,40 @@ import globalsCss from './styles/globals.css?inline';
 import { NetdashApp } from './components/NetdashApp';
 import {
   detectHostDarkMode,
+  detectHostTopOffset,
   injectShadowStyles,
-  observeHostDarkMode
+  observeHostDarkMode,
+  observeHostTopOffset
 } from './lib/shadow-dom';
 import type { NetdashApi } from './types/api';
 
 function ShadowAppHost({ api, shadowRoot }: { api: NetdashApi; shadowRoot: ShadowRoot }) {
+  const hostEl = shadowRoot.host as HTMLElement | undefined;
   const [isDark, setIsDark] = useState<boolean>(() => detectHostDarkMode());
+  const [stickyTop, setStickyTop] = useState<number>(() => detectHostTopOffset(hostEl));
 
   useEffect(() => {
     const syncHostAttr = (dark: boolean) => {
       setIsDark(dark);
-      const hostEl = shadowRoot.host as HTMLElement | undefined;
       if (hostEl) {
         hostEl.classList.toggle('dark', dark);
         hostEl.dataset.dark = dark ? 'true' : 'false';
       }
     };
     return observeHostDarkMode(syncHostAttr);
-  }, [shadowRoot]);
+  }, [hostEl]);
 
-  return <NetdashApp api={api} isDark={isDark} />;
+  useEffect(() => {
+    const syncTopOffset = (offsetPx: number) => {
+      setStickyTop(offsetPx);
+      if (hostEl) {
+        hostEl.style.setProperty('--nd-sticky-top', `${offsetPx}px`);
+      }
+    };
+    return observeHostTopOffset(hostEl ?? null, syncTopOffset);
+  }, [hostEl]);
+
+  return <NetdashApp api={api} isDark={isDark} stickyTop={stickyTop} />;
 }
 
 export interface MountedNetdashHandle {

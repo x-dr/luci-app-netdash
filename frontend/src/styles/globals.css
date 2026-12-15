@@ -2,6 +2,18 @@
 
 @custom-variant dark (&:where(.dark, .dark *, [data-dark="true"], [data-dark="true"] *));
 
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @theme inline {
   --color-background: var(--nd-bg);
   --color-foreground: var(--nd-ink);
@@ -68,11 +80,16 @@
   --nd-fakeip-bg: rgba(124, 58, 237, 0.09);
   --nd-fakeip-border: rgba(124, 58, 237, 0.28);
   --nd-backdrop: rgba(15, 23, 42, 0.5);
+  --nd-header-bg: rgba(255, 255, 255, 0.92);
+  --nd-header-bg-stuck: rgba(255, 255, 255, 0.97);
   --nd-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --nd-shadow-stuck: 0 10px 26px -8px rgba(15, 23, 42, 0.16), 0 2px 6px -1px rgba(15, 23, 42, 0.06);
   --nd-shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.1);
   --nd-scroll-thumb: rgba(100, 116, 139, 0.42);
   --nd-scroll-track: transparent;
   --nd-target-size: 24px;
+  --nd-sticky-top: 0px;
+  --nd-header-height: 58px;
 }
 
 :host {
@@ -110,7 +127,10 @@
   --nd-fakeip-bg: rgba(167, 139, 250, 0.15);
   --nd-fakeip-border: rgba(167, 139, 250, 0.32);
   --nd-backdrop: rgba(2, 6, 23, 0.72);
+  --nd-header-bg: rgba(23, 28, 38, 0.9);
+  --nd-header-bg-stuck: rgba(23, 28, 38, 0.97);
   --nd-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 18px rgba(0, 0, 0, 0.18);
+  --nd-shadow-stuck: 0 12px 30px -8px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.32);
   --nd-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.55), 0 6px 20px rgba(0, 0, 0, 0.35);
   --nd-scroll-thumb: rgba(148, 163, 184, 0.35);
   --nd-scroll-track: transparent;
@@ -133,6 +153,86 @@
 
 .nd-app-shell :is(p, li) {
   text-wrap: pretty;
+}
+
+/* Disable scroll anchoring on sticky header's direct parent to prevent oscillation */
+.nd-shell-flow {
+  overflow-anchor: none;
+}
+
+/* Ensure focused targets are never hidden beneath fixed LuCI bar + sticky header (WCAG 2.4.11) */
+.nd-app-shell :is(button, a, input, select, textarea, [tabindex="0"], section, [role="tabpanel"]) {
+  scroll-margin-top: calc(var(--nd-sticky-top, 0px) + var(--nd-header-height, 58px) + 16px);
+}
+
+/* Skip-to-content link (visually hidden until keyboard-focused) */
+.nd-skip-link:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.nd-skip-link:focus-visible {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 8px;
+  z-index: 40;
+  border-radius: 8px;
+  background: var(--nd-up);
+  color: #ffffff;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: 2px solid var(--nd-ink);
+  outline-offset: 2px;
+  text-decoration: none;
+}
+
+/* State-aware sticky header (CSS scroll-state query + IntersectionObserver .is-stuck fallback) */
+.nd-sticky-header-wrap {
+  position: sticky;
+  inset-block-start: var(--nd-sticky-top, 0px);
+  z-index: 30;
+  container-type: scroll-state;
+  container-name: nd-header;
+}
+
+.nd-sticky-header {
+  background: var(--nd-header-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--nd-border);
+  border-radius: 14px;
+  box-shadow: var(--nd-shadow);
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@container nd-header scroll-state(stuck: top) {
+  .nd-sticky-header {
+    background: var(--nd-header-bg-stuck);
+    border-color: var(--nd-border-strong);
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    box-shadow: var(--nd-shadow-stuck);
+  }
+}
+
+.nd-sticky-header-wrap.is-stuck .nd-sticky-header {
+  background: var(--nd-header-bg-stuck);
+  border-color: var(--nd-border-strong);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  box-shadow: var(--nd-shadow-stuck);
 }
 
 /* Touch target sizing on coarse pointer devices (WCAG 2.5.5) */
@@ -181,6 +281,55 @@
   }
   .nd-scroll::-webkit-scrollbar-track {
     background: var(--nd-scroll-track);
+  }
+}
+
+/* Horizontal scrollability fade hints (scroll-driven animation + data-attr fallback) */
+.nd-scroll-fade-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 2.25rem;
+  scrollbar-width: none;
+  --fade-size: 2.25rem;
+  --fade-dir: right;
+  --fade-start-pos: 0;
+  --fade-end-pos: 100%;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+}
+
+.nd-scroll-fade-x::-webkit-scrollbar {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .nd-scroll-fade-x {
+    animation: nd-reveal-fade-start linear both, nd-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+@supports not (animation-timeline: scroll()) {
+  .nd-scroll-fade-x[data-fade-start="true"] {
+    --fade-start: var(--fade-size);
+  }
+  .nd-scroll-fade-x[data-fade-end="true"] {
+    --fade-end: var(--fade-size);
+  }
+}
+
+@keyframes nd-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes nd-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
   }
 }
 
@@ -463,6 +612,9 @@ dialog.nd-dialog[open]:where(:not([data-closing])) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nd-sticky-header {
+    transition: none !important;
+  }
   dialog.nd-dialog,
   dialog.nd-dialog::backdrop {
     transition-duration: 100ms;
@@ -476,6 +628,10 @@ dialog.nd-dialog[open]:where(:not([data-closing])) {
 }
 
 @media (forced-colors: active) {
+  .nd-sticky-header {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
   dialog.nd-dialog {
     border: 2px solid CanvasText;
   }

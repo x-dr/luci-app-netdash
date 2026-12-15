@@ -5,15 +5,17 @@ import { cn } from '@/lib/utils';
 
 export function WifiCard({
   radios,
-  manageUrl
+  manageUrl,
+  className
 }: {
   radios: RadioInfo[] | undefined;
   manageUrl?: string;
+  className?: string;
 }) {
   if (!radios || !radios.length) return null;
 
   return (
-    <Card className="@container/wifi flex h-full flex-col">
+    <Card className={cn('@container/wifi flex h-full flex-col', className)}>
       <CardHeader>
         <CardTitle>
           <Wifi className="h-4 w-4 text-[var(--nd-muted)]" aria-hidden="true" />

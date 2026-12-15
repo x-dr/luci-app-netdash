@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowRight, Link2, Pause, Play, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Link2, Pause, Play, RefreshCw, Search, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -85,6 +85,130 @@ function barFillColor(tone: 'fakeip' | 'down' | 'up' | 'idle'): string {
     default:
       return 'var(--nd-border-strong)';
   }
+}
+
+function DevicePillsStrip({
+  total,
+  activeIp,
+  devices,
+  onSelect
+}: {
+  total: number;
+  activeIp: string;
+  devices: NonNullable<ReturnType<typeof useConnectionsQuery>['data']>['devices'];
+  onSelect: (ip: string) => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [canPrev, setCanPrev] = useState(false);
+  const [canNext, setCanNext] = useState(false);
+
+  const syncOverflow = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanPrev(el.scrollLeft > 4);
+    setCanNext(maxScroll - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    syncOverflow();
+    el.addEventListener('scroll', syncOverflow, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(syncOverflow);
+      ro.observe(el);
+    }
+    return () => {
+      el.removeEventListener('scroll', syncOverflow);
+      ro?.disconnect();
+    };
+  }, [syncOverflow, devices?.length]);
+
+  if (!devices || devices.length === 0) return null;
+
+  const scrollStrip = (dir: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollBy({ left: dir * 240, behavior: reduced ? 'auto' : 'smooth' });
+  };
+
+  return (
+    <div className="relative flex items-center gap-1">
+      {canPrev ? (
+        <button
+          type="button"
+          aria-label="向左滚动设备筛选列表"
+          onClick={() => scrollStrip(-1)}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--nd-border)] bg-[var(--nd-card)] text-[var(--nd-ink-2)] shadow-xs transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nd-up)] cursor-pointer"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      ) : null}
+
+      <div
+        ref={scrollerRef}
+        role="group"
+        aria-label="按设备筛选"
+        data-fade-start={canPrev ? 'true' : 'false'}
+        data-fade-end={canNext ? 'true' : 'false'}
+        className="nd-scroll-fade-x flex min-w-0 flex-1 items-center gap-1.5 py-0.5"
+      >
+        <button
+          type="button"
+          aria-pressed={!activeIp}
+          onClick={() => onSelect('')}
+          className={cn(
+            'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
+            !activeIp
+              ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
+              : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
+          )}
+        >
+          <span>全部设备</span>
+          <strong className="font-mono">{total}</strong>
+        </button>
+
+        {devices.map((d) => {
+          const key = d.is_router ? '__router__' : d.mac || d.ip || d.id || '';
+          const active = activeIp === key || (!!d.ip && activeIp === d.ip);
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(active ? '' : key)}
+              className={cn(
+                'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
+                active
+                  ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
+                  : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
+              )}
+            >
+              <span className="max-w-[140px] truncate">{d.name || d.ip}</span>
+              <strong className="font-mono">{d.count} 条</strong>
+            </button>
+          );
+        })}
+      </div>
+
+      {canNext ? (
+        <button
+          type="button"
+          aria-label="向右滚动设备筛选列表"
+          onClick={() => scrollStrip(1)}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--nd-border)] bg-[var(--nd-card)] text-[var(--nd-ink-2)] shadow-xs transition-colors hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nd-up)] cursor-pointer"
+        >
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 function FlowGraphCanvas({
@@ -363,7 +487,7 @@ function VirtualConnectionsTable({ items }: { items: ConnectionItem[] }) {
       role="region"
       aria-label="实时连接明细表"
       className={cn(
-        'nd-scroll max-h-[540px] rounded-[11px] border border-[var(--nd-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)]',
+        'nd-scroll max-h-[max(340px,calc(100dvh-var(--nd-sticky-top,0px)-var(--nd-header-height,58px)-330px))] overscroll-contain rounded-[11px] border border-[var(--nd-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)]',
         isCompact
           ? 'overflow-y-auto bg-[var(--nd-surface)]/30 p-2'
           : 'overflow-auto'
@@ -597,18 +721,20 @@ export function ConnectionsPanel() {
       : `已匹配 ${data?.matched ?? 0} 条连接（展示前 ${items.length} 条）`;
 
   return (
-    <section aria-label="实时连接监控" className="flex flex-col gap-3.5">
-      {/* 4 KPI Strip */}
-      <div className="grid grid-cols-2 gap-2.5 @[480px]/shell:gap-3 @[780px]/shell:grid-cols-4">
+    <section aria-label="实时连接监控" className="flex flex-col gap-3">
+      {/* Compact 4 KPI Strip */}
+      <div className="grid grid-cols-2 gap-2.5 @[780px]/shell:grid-cols-4">
         {kpis.map((k) => (
           <div
             key={k.title}
-            className="flex min-w-0 flex-col gap-1 rounded-[14px] border border-[var(--nd-border)] bg-[var(--nd-card)] px-3.5 py-2.5 shadow-[var(--nd-shadow)] @[480px]/shell:px-4 @[480px]/shell:py-3"
+            className="flex min-w-0 flex-col gap-0.5 rounded-[12px] border border-[var(--nd-border)] bg-[var(--nd-card)] px-3.5 py-2.5 shadow-[var(--nd-shadow)]"
           >
-            <span className="truncate text-[12px] text-[var(--nd-muted)]">{k.title}</span>
-            <strong className="text-[clamp(1.25rem,1.05rem+1vw,1.375rem)] font-bold leading-tight text-[var(--nd-ink)]">
-              {k.num}
-            </strong>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="truncate text-[12px] font-medium text-[var(--nd-muted)]">{k.title}</span>
+              <strong className="shrink-0 text-[19px] font-bold leading-tight text-[var(--nd-ink)]">
+                {k.num}
+              </strong>
+            </div>
             <span className="truncate text-[11.5px] text-[var(--nd-muted)]" title={k.sub}>
               {k.sub}
             </span>
@@ -618,7 +744,7 @@ export function ConnectionsPanel() {
 
       {/* Main Connections Card */}
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4">
+        <CardContent className="flex flex-col gap-2.5 pt-3.5">
           {/* Header Row */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
@@ -667,141 +793,104 @@ export function ConnectionsPanel() {
             </div>
           </div>
 
-          {/* Device Pills Strip */}
-          {data?.devices && data.devices.length > 0 ? (
-            <div
-              role="group"
-              aria-label="按设备筛选"
-              className="nd-scroll flex items-center gap-1.5 overflow-x-auto pb-1"
-            >
-              <button
-                type="button"
-                aria-pressed={!conn.ip}
-                onClick={() => patchConnFilters({ ip: '', focusedId: null })}
-                className={cn(
-                  'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
-                  !conn.ip
-                    ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
-                    : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
-                )}
-              >
-                <span>全部设备</span>
-                <strong className="font-mono">{total}</strong>
-              </button>
+          {/* Device Pills Strip with scroll-fade affordance & overflow arrows */}
+          <DevicePillsStrip
+            total={total}
+            activeIp={conn.ip}
+            devices={data?.devices}
+            onSelect={(ip) => patchConnFilters({ ip, focusedId: null })}
+          />
 
-              {data.devices.map((d) => {
-                const key = d.is_router ? '__router__' : d.mac || d.ip || d.id || '';
-                const active = conn.ip === key || (!!d.ip && conn.ip === d.ip);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => patchConnFilters({ ip: active ? '' : key, focusedId: null })}
-                    className={cn(
-                      'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nd-up)] cursor-pointer',
-                      active
-                        ? 'border-[var(--nd-up)] bg-[var(--nd-up-bg)] text-[var(--nd-up)]'
-                        : 'border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink-2)] hover:text-[var(--nd-ink)]'
-                    )}
-                  >
-                    <span className="max-w-[140px] truncate">{d.name || d.ip}</span>
-                    <strong className="font-mono">{d.count} 条</strong>
-                  </button>
-                );
-              })}
+          {/* Unified Filters + Graph Controls (grouped with crisp 1px divider, zero nested boxes) */}
+          <div className="flex flex-col gap-2 border-t border-[var(--nd-border)] pt-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <SegGroup
+                label="协议筛选"
+                value={conn.proto}
+                options={[
+                  ['', '全部'],
+                  ['tcp', 'TCP'],
+                  ['udp', 'UDP'],
+                  ['other', '其他']
+                ]}
+                onChange={(v) => setConnFilter('proto', v)}
+              />
+              <SegGroup
+                label="状态筛选"
+                value={conn.state}
+                options={[
+                  ['', '全部状态'],
+                  ['established', '已建立'],
+                  ['connecting', '连接中'],
+                  ['closing', '等待关闭']
+                ]}
+                onChange={(v) => setConnFilter('state', v)}
+              />
+              <div className="relative min-w-0 w-full @[640px]/shell:min-w-[200px] @[640px]/shell:flex-1">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nd-muted)]"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  value={conn.q}
+                  onChange={(e) => setConnFilter('q', e.target.value)}
+                  placeholder="搜索设备名、IP、端口或 Fake-IP…"
+                  aria-label="搜索实时连接"
+                  className="min-h-8 py-1 pl-8 text-[12.5px]"
+                />
+              </div>
+              {hasFilters ? (
+                <Button size="xs" variant="ghost" onClick={clearConnFilters}>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  清除筛选
+                </Button>
+              ) : null}
             </div>
-          ) : null}
 
-          {/* Filters Row */}
-          <div className="flex flex-wrap items-center gap-2">
-            <SegGroup
-              label="协议筛选"
-              value={conn.proto}
-              options={[
-                ['', '全部'],
-                ['tcp', 'TCP'],
-                ['udp', 'UDP'],
-                ['other', '其他']
-              ]}
-              onChange={(v) => setConnFilter('proto', v)}
-            />
-            <SegGroup
-              label="状态筛选"
-              value={conn.state}
-              options={[
-                ['', '全部状态'],
-                ['established', '已建立'],
-                ['connecting', '连接中'],
-                ['closing', '等待关闭']
-              ]}
-              onChange={(v) => setConnFilter('state', v)}
-            />
-            <div className="relative min-w-0 w-full @[640px]/shell:min-w-[200px] @[640px]/shell:flex-1">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nd-muted)]"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={conn.q}
-                onChange={(e) => setConnFilter('q', e.target.value)}
-                placeholder="搜索设备名、IP、端口或 Fake-IP…"
-                aria-label="搜索实时连接"
-                className="min-h-8 py-1 pl-8 text-[12.5px]"
-              />
-            </div>
-            {hasFilters ? (
-              <Button size="xs" variant="ghost" onClick={clearConnFilters}>
-                <X className="h-3 w-3" aria-hidden="true" />
-                清除筛选
-              </Button>
+            {conn.view === 'graph' ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]">
+                <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="shrink-0 text-[var(--nd-muted)]">聚合</span>
+                  <SegGroup<ConnectionsGroupBy>
+                    label="聚合方式"
+                    value={conn.groupBy}
+                    options={[
+                      ['ip', '目标 IP'],
+                      ['ip_port', 'IP:端口'],
+                      ['subnet', '/24 网段']
+                    ]}
+                    onChange={(v) => setConnFilter('groupBy', v)}
+                  />
+                </div>
+                <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="shrink-0 text-[var(--nd-muted)]">粗细</span>
+                  <SegGroup<ConnectionsWeight>
+                    label="连线粗细"
+                    value={conn.weight}
+                    options={[
+                      ['rate', '按速率'],
+                      ['count', '按连接数'],
+                      ['bytes', '按流量']
+                    ]}
+                    onChange={(v) => setConnFilter('weight', v)}
+                  />
+                </div>
+                <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="shrink-0 text-[var(--nd-muted)]">范围</span>
+                  <SegGroup<ConnectionsScope>
+                    label="目标范围"
+                    value={conn.scope}
+                    options={[
+                      ['external', '仅外网'],
+                      ['all', '含内网']
+                    ]}
+                    onChange={(v) => setConnFilter('scope', v)}
+                  />
+                </div>
+              </div>
             ) : null}
           </div>
-
-          {/* Graph Controls Toolbar */}
-          {conn.view === 'graph' ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-[var(--nd-border)] bg-[var(--nd-surface)]/50 px-3 py-2 text-[12px]">
-              <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                <span className="shrink-0 text-[var(--nd-muted)]">聚合</span>
-                <SegGroup<ConnectionsGroupBy>
-                  label="聚合方式"
-                  value={conn.groupBy}
-                  options={[
-                    ['ip', '目标 IP'],
-                    ['ip_port', 'IP:端口'],
-                    ['subnet', '/24 网段']
-                  ]}
-                  onChange={(v) => setConnFilter('groupBy', v)}
-                />
-              </div>
-              <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                <span className="shrink-0 text-[var(--nd-muted)]">粗细</span>
-                <SegGroup<ConnectionsWeight>
-                  label="连线粗细"
-                  value={conn.weight}
-                  options={[
-                    ['rate', '按速率'],
-                    ['count', '按连接数'],
-                    ['bytes', '按流量']
-                  ]}
-                  onChange={(v) => setConnFilter('weight', v)}
-                />
-              </div>
-              <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                <span className="shrink-0 text-[var(--nd-muted)]">范围</span>
-                <SegGroup<ConnectionsScope>
-                  label="目标范围"
-                  value={conn.scope}
-                  options={[
-                    ['external', '仅外网'],
-                    ['all', '含内网']
-                  ]}
-                  onChange={(v) => setConnFilter('scope', v)}
-                />
-              </div>
-            </div>
-          ) : null}
 
           {/* Content Area */}
           <div
